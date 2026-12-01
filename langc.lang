@@ -21,6 +21,13 @@ global dyn str[] var_elem_tys = []
 global dyn i32[] var_is_2d = []
 global dyn str[] scope_frees = []
 global dyn i32[] scope_depths = []
+global dyn i32[] defer_pos = []
+global dyn i32[] defer_depths = []
+global dyn str[] mod_names = []
+global dyn str[] pub_members = []
+global str cur_mod = ""
+global i32 lam_id = 0
+global dyn str[] lam_ir = []
 
 global dyn str[] g_names = []
 global dyn str[] g_tys = []
@@ -345,7 +352,7 @@ i64 str_from_i64_to_num(str v) {
 }
 
 str preprocess(str src) {
-    if (str_find(src, "#define") < 0 && str_find(src, "#include") < 0 && str_find(src, "#if") < 0) {
+    if (str_find(src, "#define") < 0 && str_find(src, "#include") < 0 && str_find(src, "#if") < 0 && str_find(src, "import \"") < 0) {
         return src
     }
     dyn str[] lines = str_split(src, "\n")
@@ -386,16 +393,19 @@ str preprocess(str src) {
                 str vl = str_trim(str_sub(rest, sp + 1, len(rest)))
                 push(pp_names, nm); push(pp_vals, vl)
             }
-        } elif (active == 1 && len(tr) >= 8 && str_sub(tr, 0, 8) == "#include") {
+        } elif (active == 1 && (len(tr) >= 8 && str_sub(tr, 0, 8) == "#include" || (len(tr) >= 8 && str_sub(tr, 0, 7) == "import " && str_find(tr, "\"") >= 0))) {
             i64 q1 = str_find(tr, "\"")
             if (q1 >= 0) {
                 str rest = str_sub(tr, q1 + 1, len(tr))
                 i64 q2 = str_find(rest, "\"")
                 if (q2 >= 0) {
                     str inc_p = str_sub(rest, 0, q2)
-                    str inc_src = file_read(inc_p)
-                    if (len(inc_src) > 0) {
-                        push(out, preprocess(inc_src))
+                    if (is_in_list(imp_seen, inc_p) == 0) {
+                        push(imp_seen, inc_p)
+                        str inc_src = file_read(inc_p)
+                        if (len(inc_src) > 0) {
+                            push(out, preprocess(inc_src))
+                        }
                     }
                 }
             }
@@ -592,6 +602,13 @@ void lex_append(str src) {
             push(tk_kind, 3)
             push(tk_val, str_sub(src, i, j))
             i = j
+            cont
+        }
+        # Трёхсимвольный оператор ..=
+        if (i + 2 < n && src[i] == 46 && src[i + 1] == 46 && src[i + 2] == 61) {
+            push(tk_kind, 4)
+            push(tk_val, "..=")
+            i += 3
             cont
         }
         # Двухсимвольные операторы
@@ -1782,6 +1799,50 @@ str gen_builtin(str fn) {
     return "i32:0"
 }
 
+str emit_lambda(dyn str[] pnames) {
+    lam_id++
+    str lname = "__lam_" + str_from_i64(lam_id)
+    i32 sv_ir = len(ir)
+    str sv_ret = cur_ret_ty
+    i32 sv_term = blk_term
+    i32 sv_vn = len(var_names)
+    str plist = ""
+    i32 pi = 0
+    while (pi < len(pnames)) {
+        if (pi > 0) { plist = plist + ", " }
+        plist = plist + "i64 %" + pnames[pi]
+        pi++
+    }
+    emit("define internal i64 @" + lname + "(" + plist + ") {")
+    emit("entry:")
+    cur_ret_ty = "i64"; blk_term = 0
+    pi = 0
+    while (pi < len(pnames)) {
+        str pa = fresh_tmp(); emit("  %" + pa + " = alloca i64")
+        emit("  store i64 %" + pnames[pi] + ", ptr %" + pa)
+        push(var_names, pnames[pi]); push(var_regs, pa); push(var_tys, "i64"); push(var_is_2d, 0); push(var_is_dyn, 0); push(var_elem_tys, "")
+        pi++
+    }
+    str res = gen_expr()
+    str rv = cast_val(res_val(res), res_ty(res), "i64")
+    emit("  ret i64 " + rv)
+    emit("}")
+    while (len(var_names) > sv_vn) {
+        pop(var_names); pop(var_regs); pop(var_tys); pop(var_is_2d); pop(var_is_dyn); pop(var_elem_tys)
+    }
+    str lblock = ""
+    i32 li = sv_ir
+    while (li < len(ir)) {
+        lblock = lblock + ir[li] + "\n"
+        li++
+    }
+    while (len(ir) > sv_ir) { pop(ir) }
+    push(lam_ir, lblock)
+    cur_ret_ty = sv_ret
+    blk_term = sv_term
+    return "ptr:@" + lname
+}
+
 str gen_primary() {
     i32 k = pk_kind(0)
     str v = pk_val(0)
@@ -1811,6 +1872,31 @@ str gen_primary() {
         i32 idx = len(strs)
         push(strs, v)
         return "i8*:@.str" + str_from_i64(idx)
+    }
+    if (at("(") == 1) {
+        i32 lk = 1
+        i32 ldep = 1
+        while (pk_kind(lk) != 0 && ldep > 0) {
+            if (pk_val(lk) == "(") { ldep++ }
+            elif (pk_val(lk) == ")") { ldep-- }
+            if (ldep > 0) { lk++ }
+        }
+        if (pk_val(lk) == ")" && pk_val(lk + 1) == "=>") {
+            tk_pos++
+            dyn str[] lpnames = []
+            while (at(")") == 0 && pk_kind(0) != 0) {
+                push(lpnames, pk_val(0)); tk_pos++
+                if (accept(",") == 0) { break }
+            }
+            expect(")"); expect("=>")
+            return emit_lambda(lpnames)
+        }
+    }
+    if (k == 3 && pk_val(1) == "=>") {
+        dyn str[] lpnames = []
+        push(lpnames, v)
+        tk_pos += 2
+        return emit_lambda(lpnames)
     }
     if (accept("(") == 1) {
         str e0 = gen_expr()
@@ -1886,6 +1972,21 @@ str gen_primary() {
             str cur_check = ""
             while (at("}") == 0 && pk_kind(0) != 0) {
                 if (accept("_") == 1 || accept("else") == 1) {
+                    if (accept("when") == 1) {
+                        str gd = gen_expr()
+                        if (accept("=>") == 0) { expect(":") }
+                        str g1 = cast_val(res_val(gd), res_ty(gd), "i1")
+                        str ab = fresh_lbl("marm"); str nb = fresh_lbl("mnxt")
+                        emit("  br i1 " + g1 + ", label %" + ab + ", label %" + nb)
+                        emit(ab + ":")
+                        str ae = gen_expr()
+                        accept(","); accept(";")
+                        push(a_vals, res_val(ae)); push(a_tys, res_ty(ae)); push(a_lbls, ab)
+                        emit("  br label %" + en)
+                        emit(nb + ":")
+                        cur_check = nb
+                        cont
+                    }
                     if (accept("=>") == 0) { expect(":") }
                     str db = fresh_lbl("mdef")
                     emit("  br label %" + db)
@@ -1898,26 +1999,114 @@ str gen_primary() {
                     break
                 }
                 accept("case")
-                str pat = gen_expr()
-                if (accept("=>") == 0) { expect(":") }
                 str cmp = fresh_tmp()
-                if (st == "i8*") {
-                    str sc = fresh_tmp(); emit("  %" + sc + " = call i32 @strcmp(ptr " + sv + ", ptr " + res_val(pat) + ")")
-                    emit("  %" + cmp + " = icmp eq i32 %" + sc + ", 0")
+                str bind_nm = ""
+                str bind_ty = ""
+                str bind_val = ""
+                if (accept("null") == 1) {
+                    if (len(st) > 5 && str_sub(st, 0, 5) == "{ i1,") {
+                        str hv = fresh_tmp(); emit("  %" + hv + " = extractvalue " + st + " " + sv + ", 0")
+                        emit("  %" + cmp + " = icmp eq i1 %" + hv + ", false")
+                    } elif (st == "ptr" || st == "i8*") {
+                        emit("  %" + cmp + " = icmp eq " + st + " " + sv + ", null")
+                    } else {
+                        emit("  %" + cmp + " = icmp eq i1 false, true")
+                    }
+                } elif (is_type_kw(pk_val(0)) == 1 && pk_kind(1) == 3 && pk_val(1) != "when") {
+                    dyn str[] pel = []
+                    str pty_ll = parse_ty_str(pel)
+                    bind_nm = pk_val(0); tk_pos++
+                    bind_ty = pty_ll
+                    if (st == "%__Dyn") {
+                        str tg = fresh_tmp(); emit("  %" + tg + " = extractvalue %__Dyn " + sv + ", 0")
+                        if (pty_ll == "i8*") { emit("  %" + cmp + " = icmp eq i8 %" + tg + ", 5") }
+                        elif (pty_ll == "double" || pty_ll == "float") { emit("  %" + cmp + " = icmp eq i8 %" + tg + ", 1") }
+                        elif (pty_ll == "i1") { emit("  %" + cmp + " = icmp eq i8 %" + tg + ", 2") }
+                        elif (pty_ll == "%__Bi*") { emit("  %" + cmp + " = icmp eq i8 %" + tg + ", 4") }
+                        else {
+                            str c0 = fresh_tmp(); emit("  %" + c0 + " = icmp eq i8 %" + tg + ", 0")
+                            str c12 = fresh_tmp(); emit("  %" + c12 + " = icmp eq i8 %" + tg + ", 12")
+                            emit("  %" + cmp + " = or i1 %" + c0 + ", %" + c12)
+                        }
+                        bind_val = cast_val(sv, "%__Dyn", pty_ll)
+                    } elif (len(st) > 5 && str_sub(st, 0, 5) == "{ i1,") {
+                        emit("  %" + cmp + " = extractvalue " + st + " " + sv + ", 0")
+                        str iv = fresh_tmp(); emit("  %" + iv + " = extractvalue " + st + " " + sv + ", 1")
+                        bind_val = cast_val("%" + iv, str_sub(st, 6, len(st) - 2), pty_ll)
+                    } elif (st == pty_ll) {
+                        emit("  %" + cmp + " = icmp eq i1 true, true")
+                        bind_val = sv
+                    } else {
+                        emit("  %" + cmp + " = icmp eq i1 false, true")
+                        bind_val = "0"
+                        if (pty_ll == "i8*" || pty_ll == "ptr") { bind_val = "null" }
+                        elif (pty_ll == "double" || pty_ll == "float") { bind_val = "0.0" }
+                    }
+                } elif (pk_kind(0) == 3 && pk_val(1) == "when") {
+                    bind_nm = pk_val(0); tk_pos++
+                    bind_ty = st
+                    bind_val = sv
+                    emit("  %" + cmp + " = icmp eq i1 true, true")
                 } else {
-                    str pv = cast_val(res_val(pat), res_ty(pat), st)
-                    emit("  %" + cmp + " = icmp eq " + st + " " + sv + ", " + pv)
+                    str pat = gen_expr()
+                    if (st == "i8*") {
+                        str sc = fresh_tmp(); emit("  %" + sc + " = call i32 @strcmp(ptr " + sv + ", ptr " + res_val(pat) + ")")
+                        emit("  %" + cmp + " = icmp eq i32 %" + sc + ", 0")
+                    } elif (len(st) > 5 && str_sub(st, 0, 5) == "{ i1,") {
+                        str inn = str_sub(st, 6, len(st) - 2)
+                        str hv = fresh_tmp(); emit("  %" + hv + " = extractvalue " + st + " " + sv + ", 0")
+                        str iv = fresh_tmp(); emit("  %" + iv + " = extractvalue " + st + " " + sv + ", 1")
+                        str pv = cast_val(res_val(pat), res_ty(pat), inn)
+                        str eqv = fresh_tmp(); emit("  %" + eqv + " = icmp eq " + inn + " %" + iv + ", " + pv)
+                        emit("  %" + cmp + " = and i1 %" + hv + ", %" + eqv)
+                    } else {
+                        str pv = cast_val(res_val(pat), res_ty(pat), st)
+                        emit("  %" + cmp + " = icmp eq " + st + " " + sv + ", " + pv)
+                    }
                 }
                 str ab = fresh_lbl("marm")
                 str nb = fresh_lbl("mnxt")
-                emit("  br i1 %" + cmp + ", label %" + ab + ", label %" + nb)
-                emit(ab + ":")
-                str ae = gen_expr()
-                accept(","); accept(";")
-                push(a_vals, res_val(ae)); push(a_tys, res_ty(ae)); push(a_lbls, ab)
-                emit("  br label %" + en)
-                emit(nb + ":")
-                cur_check = nb
+                i32 has_guard = accept("when")
+                if (has_guard == 1) {
+                    str gb = fresh_lbl("mgd")
+                    emit("  br i1 %" + cmp + ", label %" + gb + ", label %" + nb)
+                    emit(gb + ":")
+                    i32 sv_bn = len(var_names)
+                    if (bind_nm != "") {
+                        str ba = fresh_tmp(); emit("  %" + ba + " = alloca " + bind_ty)
+                        emit("  store " + bind_ty + " " + bind_val + ", ptr %" + ba)
+                        push(var_names, bind_nm); push(var_regs, ba); push(var_tys, bind_ty); push(var_is_2d, 0); push(var_is_dyn, 0); push(var_elem_tys, "")
+                    }
+                    str gd = gen_expr()
+                    str g1 = cast_val(res_val(gd), res_ty(gd), "i1")
+                    if (accept("=>") == 0) { expect(":") }
+                    emit("  br i1 " + g1 + ", label %" + ab + ", label %" + nb)
+                    emit(ab + ":")
+                    str ae = gen_expr()
+                    accept(","); accept(";")
+                    while (len(var_names) > sv_bn) { pop(var_names); pop(var_regs); pop(var_tys); pop(var_is_2d); pop(var_is_dyn); pop(var_elem_tys) }
+                    push(a_vals, res_val(ae)); push(a_tys, res_ty(ae)); push(a_lbls, ab)
+                    emit("  br label %" + en)
+                    emit(nb + ":")
+                    cur_check = nb
+                } else {
+                    if (accept("=>") == 0) { expect(":") }
+                    emit("  br i1 %" + cmp + ", label %" + ab + ", label %" + nb)
+                    emit(ab + ":")
+                    i32 sv_bn = len(var_names)
+                    if (bind_nm != "") {
+                        str ba = fresh_tmp(); emit("  %" + ba + " = alloca " + bind_ty)
+                        emit("  store " + bind_ty + " " + bind_val + ", ptr %" + ba)
+                        push(var_names, bind_nm); push(var_regs, ba); push(var_tys, bind_ty); push(var_is_2d, 0); push(var_is_dyn, 0); push(var_elem_tys, "")
+                    }
+                    str ae = gen_expr()
+                    accept(","); accept(";")
+                    while (len(var_names) > sv_bn) { pop(var_names); pop(var_regs); pop(var_tys); pop(var_is_2d); pop(var_is_dyn); pop(var_elem_tys) }
+                    push(a_vals, res_val(ae)); push(a_tys, res_ty(ae)); push(a_lbls, ab)
+                    emit("  br label %" + en)
+                    emit(nb + ":")
+                    cur_check = nb
+                }
             }
             expect("}")
             str rty = "i32"
@@ -2092,6 +2281,36 @@ str gen_primary() {
             emit("  %" + r + " = load " + st + ", ptr @" + sgn)
             return st + ":%" + r
         }
+        if (is_in_list(mod_names, v) == 1 && pk_val(0) == ".") {
+            tk_pos++
+            str mem = pk_val(0); tk_pos++
+            str qfn = v + "__" + mem
+            if (cur_mod != v && is_in_list(pub_members, qfn) == 0) {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Access error: private module member", v + "." + mem, "at line", ln)
+            }
+            expect("(")
+            str args = ""
+            i32 first = 1
+            while (at(")") == 0 && pk_kind(0) != 0) {
+                str ae = gen_expr()
+                if (first == 0) { args = args + ", " }
+                args = args + res_ty(ae) + " " + res_val(ae)
+                first = 0
+                if (accept(",") == 0) { break }
+            }
+            expect(")")
+            str rt = find_fn_ret(qfn)
+            if (rt == "void") {
+                emit("  call void @" + qfn + "(" + args + ")")
+                return "i32:0"
+            }
+            str r = fresh_tmp()
+            emit("  %" + r + " = call " + rt + " @" + qfn + "(" + args + ")")
+            return rt + ":%" + r
+        }
         if (v == "null") { return "ptr:null" }
         if (v == "default") { return "i32:0" }
         if (pk_val(0) == "(") {
@@ -2151,6 +2370,27 @@ str gen_primary() {
                     str r = fresh_tmp(); emit("  %" + r + " = call " + drt + " %" + fp + "(" + args + ")")
                     return drt + ":%" + r
                 }
+            }
+            if (len(cur_mod) > 0 && find_fn_exists(cur_mod + "__" + v) == 1) {
+                str qfn = cur_mod + "__" + v
+                str args = ""
+                i32 first = 1
+                while (at(")") == 0 && pk_kind(0) != 0) {
+                    str ae = gen_expr()
+                    if (first == 0) { args = args + ", " }
+                    args = args + res_ty(ae) + " " + res_val(ae)
+                    first = 0
+                    if (accept(",") == 0) { break }
+                }
+                expect(")")
+                str rt = find_fn_ret(qfn)
+                if (rt == "void") {
+                    emit("  call void @" + qfn + "(" + args + ")")
+                    return "i32:0"
+                }
+                str r = fresh_tmp()
+                emit("  %" + r + " = call " + rt + " @" + qfn + "(" + args + ")")
+                return rt + ":%" + r
             }
             if (len(cur_class) > 0 && find_fn_exists(cur_class + "__" + v) == 1) {
                 str args = "ptr %this"
@@ -2268,9 +2508,69 @@ str gen_primary() {
             emit("  %" + r + " = call " + rt + " @" + v + "(" + args + ")")
             return rt + ":%" + r
         }
+        i32 is_br_slice = 0
+        if (pk_val(0) == "[") {
+            i32 bki = 1
+            i32 bkd = 1
+            while (bkd > 0 && pk_kind(bki) != 0) {
+                str bkv = pk_val(bki)
+                if (bkv == "[" || bkv == "(" || bkv == "{") { bkd++ }
+                elif (bkv == "]" || bkv == ")" || bkv == "}") { bkd-- }
+                elif (bkd == 1 && (bkv == ".." || bkv == "..=")) { is_br_slice = 1; break }
+                bki++
+            }
+        }
         if (pk_val(0) == "[") {
             str vt0 = get_var_ty(v)
             str ety = get_elem_ty(v)
+            if (is_br_slice == 1 && vt0 == "ptr" && ety != "" && ety != "__dict") {
+                tk_pos++
+                i32 inc_sl = 0
+                str sl_s = "i64:0"
+                str sl_e = ""
+                if (accept("..") == 1 || at("..=") == 1) {
+                    if (accept("..=") == 1) { inc_sl = 1 }
+                    if (at("]") == 0) { sl_e = gen_expr() }
+                    expect("]")
+                } else {
+                    sl_s = gen_expr()
+                    if (accept("..=") == 1) { inc_sl = 1 } else { expect("..") }
+                    if (at("]") == 0) { sl_e = gen_expr() }
+                    expect("]")
+                }
+                str s64 = cast_val(res_val(sl_s), res_ty(sl_s), "i64")
+                str hdr = fresh_tmp(); emit("  %" + hdr + " = load ptr, ptr " + get_var_ptr_ref(v))
+                str e64 = ""
+                if (sl_e == "") {
+                    str lp = fresh_tmp(); emit("  %" + lp + " = getelementptr inbounds %__DynArr, ptr %" + hdr + ", i32 0, i32 1")
+                    str ln = fresh_tmp(); emit("  %" + ln + " = load i64, ptr %" + lp)
+                    e64 = "%" + ln
+                } else {
+                    e64 = cast_val(res_val(sl_e), res_ty(sl_e), "i64")
+                    if (inc_sl == 1) {
+                        str e1 = fresh_tmp(); emit("  %" + e1 + " = add i64 " + e64 + ", 1")
+                        e64 = "%" + e1
+                    }
+                }
+                str cnt = fresh_tmp(); emit("  %" + cnt + " = sub i64 " + e64 + ", " + s64)
+                str pos_c = fresh_tmp(); emit("  %" + pos_c + " = icmp sgt i64 %" + cnt + ", 0")
+                str rcnt = fresh_tmp(); emit("  %" + rcnt + " = select i1 %" + pos_c + ", i64 %" + cnt + ", i64 0")
+                str cap_c = fresh_tmp(); emit("  %" + cap_c + " = select i1 %" + pos_c + ", i64 %" + cnt + ", i64 4")
+                str szp = fresh_tmp(); emit("  %" + szp + " = getelementptr inbounds " + ety + ", ptr null, i32 1")
+                str esz = fresh_tmp(); emit("  %" + esz + " = ptrtoint ptr %" + szp + " to i64")
+                str nh = fresh_tmp(); emit("  %" + nh + " = call ptr @__dynarr_new(i64 %" + esz + ", i64 %" + cap_c + ")")
+                str sdp = fresh_tmp(); emit("  %" + sdp + " = getelementptr inbounds %__DynArr, ptr %" + hdr + ", i32 0, i32 0")
+                str sdata = fresh_tmp(); emit("  %" + sdata + " = load ptr, ptr %" + sdp)
+                str ssrc = fresh_tmp(); emit("  %" + ssrc + " = getelementptr inbounds " + ety + ", ptr %" + sdata + ", i64 " + s64)
+                str ndp = fresh_tmp(); emit("  %" + ndp + " = getelementptr inbounds %__DynArr, ptr %" + nh + ", i32 0, i32 0")
+                str ndata = fresh_tmp(); emit("  %" + ndata + " = load ptr, ptr %" + ndp)
+                str nb = fresh_tmp(); emit("  %" + nb + " = mul i64 %" + rcnt + ", %" + esz)
+                emit("  call ptr @memcpy(ptr %" + ndata + ", ptr %" + ssrc + ", i64 %" + nb + ")")
+                str nlp = fresh_tmp(); emit("  %" + nlp + " = getelementptr inbounds %__DynArr, ptr %" + nh + ", i32 0, i32 1")
+                emit("  store i64 %" + rcnt + ", ptr %" + nlp)
+                return "ptr:%" + nh
+            }
+            if (is_br_slice == 0) {
             if (get_var_is_2d(v) == 1) {
                 tk_pos++
                 str idx = gen_expr()
@@ -2338,6 +2638,7 @@ str gen_primary() {
                 str lv = fresh_tmp()
                 emit("  %" + lv + " = load " + fet + ", ptr %" + ep)
                 return fet + ":%" + lv
+            }
             }
         }
         if (find_var(v) < 0 && find_global(v) < 0 && find_fn_exists(v) == 1) {
@@ -2780,50 +3081,102 @@ str gen_postfix() {
             cont
         }
         if (accept("[") == 1) {
-            str idx = gen_expr()
-            expect("]")
             str ety0 = res_ty(e)
-            if (len(ety0) > 3 && str_sub(ety0, 0, 3) == "2d_") {
-                str base = str_sub(ety0, 3, len(ety0))
-                str i64v = cast_val(res_val(idx), res_ty(idx), "i64")
-                str hdr = res_val(e)
-                str dp = fresh_tmp()
-                emit("  %" + dp + " = getelementptr inbounds %__DynArr, ptr " + hdr + ", i32 0, i32 0")
-                str data = fresh_tmp()
-                emit("  %" + data + " = load ptr, ptr %" + dp)
-                str ep = fresh_tmp()
-                emit("  %" + ep + " = getelementptr inbounds " + base + ", ptr %" + data + ", i64 " + i64v)
-                str lv = fresh_tmp()
-                emit("  %" + lv + " = load " + base + ", ptr %" + ep)
-                e = base + ":%" + lv
-                cont
-            }
-            str bname = ""
-            # Простейший случай: имя переменной до '[' — проверяем dyn[]
-            if (res_ty(e) == "ptr") {
-                # Поиск по предыдущему токену не нужен, если load ptr из dynarr
-                str hdr = res_val(e)
-                # Проверяем, это var dyn[]?
-                str ety = "i8*"
-                str i64v = cast_val(res_val(idx), res_ty(idx), "i64")
-                str dp = fresh_tmp()
-                emit("  %" + dp + " = getelementptr inbounds %__DynArr, ptr " + hdr + ", i32 0, i32 0")
-                str data = fresh_tmp()
-                emit("  %" + data + " = load ptr, ptr %" + dp)
-                str ep = fresh_tmp()
-                emit("  %" + ep + " = getelementptr inbounds ptr, ptr %" + data + ", i64 " + i64v)
-                str lv = fresh_tmp()
-                emit("  %" + lv + " = load ptr, ptr %" + ep)
-                e = "ptr:%" + lv
+            i32 is_slice = 0
+            i32 inc_slice = 0
+            str sl_s = "i64:0"
+            str sl_e = ""
+            if (accept("..") == 1 || at("..=") == 1) {
+                is_slice = 1
+                if (accept("..=") == 1) { inc_slice = 1 }
+                if (at("]") == 0) { sl_e = gen_expr() }
+                expect("]")
             } else {
-                str bt = res_ty(e)
-                str ety = str_sub(bt, 0, len(bt) - 1)
-                str i64v = cast_val(res_val(idx), res_ty(idx), "i64")
-                str ep = fresh_tmp()
-                emit("  %" + ep + " = getelementptr inbounds " + ety + ", ptr " + res_val(e) + ", i64 " + i64v)
-                str lv = fresh_tmp()
-                emit("  %" + lv + " = load " + ety + ", ptr %" + ep)
-                e = ety + ":%" + lv
+                str idx = gen_expr()
+                if (accept("..") == 1 || at("..=") == 1) {
+                    is_slice = 1
+                    sl_s = idx
+                    if (accept("..=") == 1) { inc_slice = 1 }
+                    if (at("]") == 0) { sl_e = gen_expr() }
+                    expect("]")
+                } else {
+                    expect("]")
+                    if (len(ety0) > 3 && str_sub(ety0, 0, 3) == "2d_") {
+                        str base = str_sub(ety0, 3, len(ety0))
+                        str i64v = cast_val(res_val(idx), res_ty(idx), "i64")
+                        str hdr = res_val(e)
+                        str dp = fresh_tmp(); emit("  %" + dp + " = getelementptr inbounds %__DynArr, ptr " + hdr + ", i32 0, i32 0")
+                        str data = fresh_tmp(); emit("  %" + data + " = load ptr, ptr %" + dp)
+                        str ep = fresh_tmp(); emit("  %" + ep + " = getelementptr inbounds " + base + ", ptr %" + data + ", i64 " + i64v)
+                        str lv = fresh_tmp(); emit("  %" + lv + " = load " + base + ", ptr %" + ep)
+                        e = base + ":%" + lv
+                        cont
+                    }
+                    if (res_ty(e) == "ptr") {
+                        str hdr = res_val(e)
+                        str i64v = cast_val(res_val(idx), res_ty(idx), "i64")
+                        str dp = fresh_tmp(); emit("  %" + dp + " = getelementptr inbounds %__DynArr, ptr " + hdr + ", i32 0, i32 0")
+                        str data = fresh_tmp(); emit("  %" + data + " = load ptr, ptr %" + dp)
+                        str ep = fresh_tmp(); emit("  %" + ep + " = getelementptr inbounds ptr, ptr %" + data + ", i64 " + i64v)
+                        str lv = fresh_tmp(); emit("  %" + lv + " = load ptr, ptr %" + ep)
+                        e = "ptr:%" + lv
+                    } else {
+                        str bt = res_ty(e)
+                        str ety = str_sub(bt, 0, len(bt) - 1)
+                        str i64v = cast_val(res_val(idx), res_ty(idx), "i64")
+                        str ep = fresh_tmp(); emit("  %" + ep + " = getelementptr inbounds " + ety + ", ptr " + res_val(e) + ", i64 " + i64v)
+                        str lv = fresh_tmp(); emit("  %" + lv + " = load " + ety + ", ptr %" + ep)
+                        e = ety + ":%" + lv
+                    }
+                }
+            }
+            if (is_slice == 1) {
+                str s64 = cast_val(res_val(sl_s), res_ty(sl_s), "i64")
+                if (ety0 == "i8*") {
+                    str e64 = ""
+                    if (sl_e == "") {
+                        str sln = fresh_tmp(); emit("  %" + sln + " = call i64 @strlen(ptr " + res_val(e) + ")")
+                        e64 = "%" + sln
+                    } else {
+                        e64 = cast_val(res_val(sl_e), res_ty(sl_e), "i64")
+                        if (inc_slice == 1) {
+                            str e1 = fresh_tmp(); emit("  %" + e1 + " = add i64 " + e64 + ", 1")
+                            e64 = "%" + e1
+                        }
+                    }
+                    str sr = fresh_tmp(); emit("  %" + sr + " = call ptr @__str_sub(ptr " + res_val(e) + ", i64 " + s64 + ", i64 " + e64 + ")")
+                    e = "i8*:%" + sr
+                } else {
+                    # Срез dyn[] (ptr)
+                    str hdr = res_val(e)
+                    str e64 = ""
+                    if (sl_e == "") {
+                        str lp = fresh_tmp(); emit("  %" + lp + " = getelementptr inbounds %__DynArr, ptr " + hdr + ", i32 0, i32 1")
+                        str ln = fresh_tmp(); emit("  %" + ln + " = load i64, ptr %" + lp)
+                        e64 = "%" + ln
+                    } else {
+                        e64 = cast_val(res_val(sl_e), res_ty(sl_e), "i64")
+                        if (inc_slice == 1) {
+                            str e1 = fresh_tmp(); emit("  %" + e1 + " = add i64 " + e64 + ", 1")
+                            e64 = "%" + e1
+                        }
+                    }
+                    str cnt = fresh_tmp(); emit("  %" + cnt + " = sub i64 " + e64 + ", " + s64)
+                    str pos_c = fresh_tmp(); emit("  %" + pos_c + " = icmp sgt i64 %" + cnt + ", 0")
+                    str rcnt = fresh_tmp(); emit("  %" + rcnt + " = select i1 %" + pos_c + ", i64 %" + cnt + ", i64 0")
+                    str cap_c = fresh_tmp(); emit("  %" + cap_c + " = select i1 %" + pos_c + ", i64 %" + cnt + ", i64 4")
+                    str nh = fresh_tmp(); emit("  %" + nh + " = call ptr @__dynarr_new(i64 8, i64 %" + cap_c + ")")
+                    str sdp = fresh_tmp(); emit("  %" + sdp + " = getelementptr inbounds %__DynArr, ptr " + hdr + ", i32 0, i32 0")
+                    str sdata = fresh_tmp(); emit("  %" + sdata + " = load ptr, ptr %" + sdp)
+                    str ssrc = fresh_tmp(); emit("  %" + ssrc + " = getelementptr inbounds i64, ptr %" + sdata + ", i64 " + s64)
+                    str ndp = fresh_tmp(); emit("  %" + ndp + " = getelementptr inbounds %__DynArr, ptr %" + nh + ", i32 0, i32 0")
+                    str ndata = fresh_tmp(); emit("  %" + ndata + " = load ptr, ptr %" + ndp)
+                    str nb = fresh_tmp(); emit("  %" + nb + " = mul i64 %" + rcnt + ", 8")
+                    emit("  call ptr @memcpy(ptr %" + ndata + ", ptr %" + ssrc + ", i64 %" + nb + ")")
+                    str nlp = fresh_tmp(); emit("  %" + nlp + " = getelementptr inbounds %__DynArr, ptr %" + nh + ", i32 0, i32 1")
+                    emit("  store i64 %" + rcnt + ", ptr %" + nlp)
+                    e = "ptr:%" + nh
+                }
             }
         } elif (accept("with") == 1) {
             str bt = res_ty(e)
@@ -3508,6 +3861,20 @@ void emit_scope_cleanup(i32 min_d) {
     }
 }
 
+void emit_defer_cleanup(i32 min_d) {
+    i32 i = len(defer_pos) - 1
+    while (i >= 0 && defer_depths[i] >= min_d) {
+        i32 sv_p = tk_pos
+        i32 sv_t = blk_term
+        tk_pos = defer_pos[i]
+        blk_term = 0
+        gen_stmt()
+        tk_pos = sv_p
+        blk_term = sv_t
+        i--
+    }
+}
+
 void gen_block() {
     expect("{")
     cur_depth++
@@ -3524,6 +3891,16 @@ void gen_block() {
         }
     }
     expect("}")
+    while (len(defer_pos) > 0 && defer_depths[len(defer_depths) - 1] == cur_depth) {
+        i32 dp = pop(defer_pos)
+        pop(defer_depths)
+        if (blk_term == 0) {
+            i32 sv_p = tk_pos
+            tk_pos = dp
+            gen_stmt()
+            tk_pos = sv_p
+        }
+    }
     while (len(scope_frees) > 0 && scope_depths[len(scope_depths) - 1] == cur_depth) {
         str fr = pop(scope_frees)
         pop(scope_depths)
@@ -3839,6 +4216,7 @@ void gen_decl() {
             lty = narrow_int_ty(res_val(init_e), res_ty(init_e))
         } elif (raw_kw == "var") {
             lty = res_ty(init_e)
+            if (lty == "ptr" && len(res_val(init_e)) > 5 && str_sub(res_val(init_e), 0, 5) == "@__la") { ety = "del:i64" }
         }
         rval = cast_val(res_val(init_e), res_ty(init_e), lty)
     }
@@ -4208,26 +4586,65 @@ void gen_stmt() {
         return
     }
     if (v == "enum") { gen_enum(); return }
-    if ((v == "let" || v == "var") && pk_val(1) == "(") {
+    if ((v == "let" || v == "var") && (pk_val(1) == "(" || pk_val(1) == "[")) {
+        str close_ch = ")"
+        if (pk_val(1) == "[") { close_ch = "]" }
         tk_pos += 2
         dyn str[] dnames = []
-        while (at(")") == 0 && pk_kind(0) != 0) {
+        while (at(close_ch) == 0 && pk_kind(0) != 0) {
             push(dnames, pk_val(0)); tk_pos++
             if (accept(",") == 0) { break }
         }
-        expect(")")
+        expect(close_ch)
         expect("=")
+        str rhs_tok = pk_val(0)
         str rhs = gen_expr()
         accept(";")
         str rty = res_ty(rhs); str rv = res_val(rhs)
         i32 di = 0
         while (di < len(dnames)) {
-            str fty = tuple_field_ty(rty, di)
-            str fv = fresh_tmp()
-            emit("  %" + fv + " = extractvalue " + rty + " " + rv + ", " + str_from_i64(di))
-            str reg = fresh_tmp(); emit("  %" + reg + " = alloca " + fty)
-            emit("  store " + fty + " %" + fv + ", ptr %" + reg)
-            push(var_names, dnames[di]); push(var_regs, reg); push(var_tys, fty); push(var_is_2d, 0); push(var_is_dyn, 0); push(var_elem_tys, "")
+            if (dnames[di] != "_") {
+                str fty = "i32"
+                str fval = ""
+                if (rty[0] == 123) {
+                    fty = tuple_field_ty(rty, di)
+                    str fv = fresh_tmp()
+                    emit("  %" + fv + " = extractvalue " + rty + " " + rv + ", " + str_from_i64(di))
+                    fval = "%" + fv
+                } elif (rty[0] == 37) {
+                    str stn = str_sub(rty, 1, len(rty))
+                    i32 is_p = 0
+                    if (stn[len(stn) - 1] == 42) { stn = str_sub(stn, 0, len(stn) - 1); is_p = 1 }
+                    i32 fi = 0
+                    while (fi < len(fld_st)) {
+                        if (fld_st[fi] == stn && fld_idx[fi] == di) { fty = fld_ty[fi]; break }
+                        fi++
+                    }
+                    if (is_p == 1) {
+                        str fp = fresh_tmp(); emit("  %" + fp + " = getelementptr inbounds %" + stn + ", ptr " + rv + ", i32 0, i32 " + str_from_i64(di))
+                        str fv = fresh_tmp(); emit("  %" + fv + " = load " + fty + ", ptr %" + fp)
+                        fval = "%" + fv
+                    } else {
+                        str fv = fresh_tmp(); emit("  %" + fv + " = extractvalue " + rty + " " + rv + ", " + str_from_i64(di))
+                        fval = "%" + fv
+                    }
+                } elif (rty[0] == 91) {
+                    fty = fix_elem_ty(rty)
+                    str fv = fresh_tmp(); emit("  %" + fv + " = extractvalue " + rty + " " + rv + ", " + str_from_i64(di))
+                    fval = "%" + fv
+                } elif (rty == "ptr") {
+                    str aety = get_elem_ty(rhs_tok)
+                    if (aety != "") { fty = aety }
+                    str dp = fresh_tmp(); emit("  %" + dp + " = getelementptr inbounds %__DynArr, ptr " + rv + ", i32 0, i32 0")
+                    str data = fresh_tmp(); emit("  %" + data + " = load ptr, ptr %" + dp)
+                    str ep = fresh_tmp(); emit("  %" + ep + " = getelementptr inbounds " + fty + ", ptr %" + data + ", i64 " + str_from_i64(di))
+                    str fv = fresh_tmp(); emit("  %" + fv + " = load " + fty + ", ptr %" + ep)
+                    fval = "%" + fv
+                }
+                str reg = fresh_tmp(); emit("  %" + reg + " = alloca " + fty)
+                emit("  store " + fty + " " + fval + ", ptr %" + reg)
+                push(var_names, dnames[di]); push(var_regs, reg); push(var_tys, fty); push(var_is_2d, 0); push(var_is_dyn, 0); push(var_elem_tys, "")
+            }
             di++
         }
         return
@@ -4258,6 +4675,7 @@ void gen_stmt() {
                 str tnsp = fresh_tmp(); emit("  %" + tnsp + " = sub i32 %" + tsp + ", " + str_from_i64(try_depth))
                 emit("  store i32 %" + tnsp + ", ptr @__exc_sp")
             }
+            emit_defer_cleanup(1)
             emit_scope_cleanup(1)
             if (yield_reg != "") {
                 str yr = fresh_tmp(); emit("  %" + yr + " = load ptr, ptr " + yield_reg)
@@ -4271,6 +4689,7 @@ void gen_stmt() {
         if (accept("ref") == 1) {
             str lv = gen_lvalue()
             accept(";")
+            emit_defer_cleanup(1)
             emit_scope_cleanup(1)
             emit("  ret " + cur_ret_ty + " " + res_val(lv))
             blk_term = 1
@@ -4293,6 +4712,7 @@ void gen_stmt() {
             emit("  %" + hv + " = load " + vt + ", ptr " + vp)
             emit("  store " + vt + " %" + hv + ", ptr %" + hp)
             str rv = cast_val("%" + hp, vt + "*", cur_ret_ty)
+            emit_defer_cleanup(1)
             emit_scope_cleanup(1)
             emit("  ret " + cur_ret_ty + " " + rv)
             blk_term = 1
@@ -4306,6 +4726,7 @@ void gen_stmt() {
         str e = gen_expr()
         accept(";")
         str rv = cast_val(res_val(e), res_ty(e), cur_ret_ty)
+        emit_defer_cleanup(1)
         emit_scope_cleanup(1)
         emit("  ret " + cur_ret_ty + " " + rv)
         blk_term = 1
@@ -4313,16 +4734,47 @@ void gen_stmt() {
     }
     if (accept("break") == 1) {
         accept(";")
-        if (len(loop_depths) > 0) { emit_scope_cleanup(loop_depths[len(loop_depths) - 1] + 1) }
+        if (len(loop_depths) > 0) {
+            emit_defer_cleanup(loop_depths[len(loop_depths) - 1] + 1)
+            emit_scope_cleanup(loop_depths[len(loop_depths) - 1] + 1)
+        }
         emit("  br label %" + brk_lbls[len(brk_lbls) - 1])
         blk_term = 1
         return
     }
     if (accept("cont") == 1) {
         accept(";")
-        if (len(loop_depths) > 0) { emit_scope_cleanup(loop_depths[len(loop_depths) - 1] + 1) }
+        if (len(loop_depths) > 0) {
+            emit_defer_cleanup(loop_depths[len(loop_depths) - 1] + 1)
+            emit_scope_cleanup(loop_depths[len(loop_depths) - 1] + 1)
+        }
         emit("  br label %" + cnt_lbls[len(cnt_lbls) - 1])
         blk_term = 1
+        return
+    }
+    if (accept("defer") == 1) {
+        push(defer_pos, tk_pos)
+        push(defer_depths, cur_depth)
+        if (at("{") == 1) {
+            i32 d = 1; tk_pos++
+            while (d > 0 && pk_kind(0) != 0) {
+                if (at("{") == 1) { d++ }
+                elif (at("}") == 1) { d-- }
+                tk_pos++
+            }
+        } else {
+            i32 dline = 1
+            if (tk_pos < len(tk_line)) { dline = tk_line[tk_pos] }
+            i32 d = 0
+            while (pk_kind(0) != 0) {
+                if (d == 0 && (at(";") == 1 || at("}") == 1)) { break }
+                if (d == 0 && tk_pos < len(tk_line) && tk_line[tk_pos] != dline) { break }
+                if (at("(") == 1 || at("[") == 1 || at("{") == 1) { d++ }
+                elif (at(")") == 1 || at("]") == 1 || at("}") == 1) { d-- }
+                tk_pos++
+            }
+            accept(";")
+        }
         return
     }
     if (accept("print") == 1) {
@@ -4589,6 +5041,49 @@ void gen_stmt() {
             gen_foreach_str(xname, "%" + sp, "%" + sl)
             return
         }
+        # for x in start..end { ... } или start..=end { ... }
+        if (pk_kind(0) == 3 && pk_val(1) == "in" && pk_val(2) != "range" && pk_val(2) != "(") {
+            i32 rk = 2
+            i32 found_rng = 0
+            while (pk_kind(rk) != 0 && pk_val(rk) != "{" && pk_val(rk) != ";") {
+                if (pk_val(rk) == ".." || pk_val(rk) == "..=") { found_rng = 1; break }
+                rk++
+            }
+            if (found_rng == 1) {
+                str xname = pk_val(0)
+                tk_pos += 2
+                str se = gen_expr()
+                i32 inc_r = accept("..=")
+                if (inc_r == 0) { expect("..") }
+                str ee = gen_expr()
+                i32 saved_n = len(var_names)
+                str xr = fresh_tmp(); emit("  %" + xr + " = alloca i64")
+                str s64 = cast_val(res_val(se), res_ty(se), "i64")
+                str e64 = cast_val(res_val(ee), res_ty(ee), "i64")
+                emit("  store i64 " + s64 + ", ptr %" + xr)
+                push(var_names, xname); push(var_regs, xr); push(var_tys, "i64"); push(var_is_2d, 0); push(var_is_dyn, 0); push(var_elem_tys, "")
+                str hd = fresh_lbl("fh"); str bd = fresh_lbl("fb"); str stp = fresh_lbl("fs"); str en = fresh_lbl("fe")
+                emit("  br label %" + hd); emit(hd + ":"); blk_term = 0
+                str cr = fresh_tmp(); emit("  %" + cr + " = load i64, ptr %" + xr)
+                str cmp_op = "slt"
+                if (inc_r == 1) { cmp_op = "sle" }
+                str ok = fresh_tmp(); emit("  %" + ok + " = icmp " + cmp_op + " i64 %" + cr + ", " + e64)
+                emit("  br i1 %" + ok + ", label %" + bd + ", label %" + en)
+                emit(bd + ":"); blk_term = 0
+                push(brk_lbls, en); push(cnt_lbls, stp); push(loop_depths, cur_depth)
+                gen_block()
+                pop(loop_depths); pop(brk_lbls); pop(cnt_lbls)
+                if (blk_term == 0) { emit("  br label %" + stp) }
+                emit(stp + ":"); blk_term = 0
+                str nc = fresh_tmp(); emit("  %" + nc + " = add i64 %" + cr + ", 1")
+                emit("  store i64 %" + nc + ", ptr %" + xr)
+                emit("  br label %" + hd); emit(en + ":"); blk_term = 0
+                while (len(var_names) > saved_n) {
+                    pop(var_names); pop(var_regs); pop(var_tys); pop(var_is_2d); pop(var_is_dyn); pop(var_elem_tys)
+                }
+                return
+            }
+        }
         # for x in (start, end) { ... }
         if (pk_kind(0) == 3 && pk_val(1) == "in" && pk_val(2) == "(" && is_type_kw(pk_val(3)) == 0) {
             str xname = pk_val(0)
@@ -4761,6 +5256,36 @@ void compile_prog() {
                 parse_errs++
                 print("Error: no 79-char limit or whitespace police here — use braces {} and enjoy life! at line", ln)
             }
+            cont
+        }
+        if (accept("module") == 1) {
+            str mname = pk_val(0); tk_pos++
+            push(mod_names, mname)
+            expect("{")
+            while (at("}") == 0 && pk_kind(0) != 0) {
+                i32 is_pub = accept("pub")
+                dyn str[] mel = []
+                str mrty = parse_ty_str(mel)
+                str mfn = pk_val(0); tk_pos++
+                expect("(")
+                i32 pd = 1
+                while (pd > 0 && pk_kind(0) != 0) {
+                    if (at("(") == 1) { pd++ }
+                    if (at(")") == 1) { pd-- }
+                    tk_pos++
+                }
+                expect("{")
+                i32 bd = 1
+                while (bd > 0 && pk_kind(0) != 0) {
+                    if (at("{") == 1) { bd++ }
+                    if (at("}") == 1) { bd-- }
+                    tk_pos++
+                }
+                str qfn = mname + "__" + mfn
+                push(fn_rets, mrty); push(fn_names, qfn)
+                if (is_pub == 1) { push(pub_members, qfn) }
+            }
+            expect("}"); accept(";")
             cont
         }
         if (accept("delegate") == 1) {
@@ -5164,6 +5689,66 @@ void compile_prog() {
                 parse_errs++
                 print("Error: no 79-char limit or whitespace police here — use braces {} and enjoy life! at line", ln)
             }
+            cont
+        }
+        if (accept("module") == 1) {
+            str mname = pk_val(0); tk_pos++
+            cur_mod = mname
+            expect("{")
+            while (at("}") == 0 && pk_kind(0) != 0) {
+                accept("pub")
+                dyn str[] mel = []
+                str mrty = parse_ty_str(mel)
+                str mfn = pk_val(0); tk_pos++
+                expect("(")
+                dyn str[] p_tys = []
+                dyn str[] p_nms = []
+                dyn str[] p_etys = []
+                str plist = ""
+                i32 first = 1
+                while (at(")") == 0 && pk_kind(0) != 0) {
+                    dyn str[] pel = []
+                    str pt = parse_ty_str(pel)
+                    str pn = pk_val(0); tk_pos++
+                    str rpt = pt
+                    if (pt == "dynarr") { rpt = "ptr" }
+                    push(p_tys, rpt); push(p_nms, pn); push(p_etys, pel[0])
+                    if (first == 0) { plist = plist + ", " }
+                    plist = plist + rpt + " %" + pn
+                    first = 0
+                    if (accept(",") == 0) { break }
+                }
+                expect(")")
+                emit("define dso_local " + mrty + " @" + mname + "__" + mfn + "(" + plist + ") {")
+                emit("entry:")
+                cur_ret_ty = mrty
+                blk_term = 0
+                yield_reg = ""
+                while (len(var_names) > 0) {
+                    pop(var_names); pop(var_regs); pop(var_tys); pop(var_is_2d); pop(var_is_dyn); pop(var_elem_tys)
+                }
+                i32 pi = 0
+                while (pi < len(p_nms)) {
+                    str pa = fresh_tmp()
+                    emit("  %" + pa + " = alloca " + p_tys[pi])
+                    emit("  store " + p_tys[pi] + " %" + p_nms[pi] + ", ptr %" + pa)
+                    push(var_names, p_nms[pi]); push(var_regs, pa); push(var_tys, p_tys[pi])
+                    if (p_etys[pi] != "") { push(var_is_2d, 0); push(var_is_dyn, 1) } else { push(var_is_2d, 0); push(var_is_dyn, 0) }
+                    push(var_elem_tys, p_etys[pi])
+                    pi++
+                }
+                gen_block()
+                if (blk_term == 0) {
+                    if (mrty == "void") { emit("  ret void") }
+                    elif (mrty == "ptr" || mrty == "i8*") { emit("  ret " + mrty + " null") }
+                    elif (mrty == "double" || mrty == "float") { emit("  ret " + mrty + " 0.0") }
+                    else { emit("  ret " + mrty + " 0") }
+                }
+                emit("}")
+                emit("")
+            }
+            expect("}"); accept(";")
+            cur_mod = ""
             cont
         }
         if (accept("delegate") == 1) {
@@ -5889,6 +6474,12 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
         body = body + chunks[ci]
         ci++
     }
+    i32 lmi = 0
+    while (lmi < len(lam_ir)) {
+        body = body + lam_ir[lmi] + "\n"
+        lmi++
+    }
+    while (len(lam_ir) > 0) { pop(lam_ir) }
     if (str_find(body, "@__bi_") >= 0) {
         rt = rt + read_rt("bi_runtime.ll")
         rt = rt + "define internal ptr @__bi_from_str(ptr %s) {\nentry:\n  %c0 = load i8, ptr %s\n  %isn = icmp eq i8 %c0, 45\n  %isp = icmp eq i8 %c0, 43\n  %hs = or i1 %isn, %isp\n  %st = select i1 %hs, i64 1, i64 0\n  %z0 = call ptr @__bi_from_u64(i64 0)\n  %ten = call ptr @__bi_from_u64(i64 10)\n  br label %lp\nlp:\n  %i = phi i64 [ %st, %entry ], [ %ni, %sb ]\n  %acc = phi ptr [ %z0, %entry ], [ %nacc, %sb ]\n  %cp = getelementptr inbounds i8, ptr %s, i64 %i\n  %ch = load i8, ptr %cp\n  %ge0 = icmp uge i8 %ch, 48\n  %le9 = icmp ule i8 %ch, 57\n  %dig = and i1 %ge0, %le9\n  br i1 %dig, label %sb, label %dn\nsb:\n  %d8 = sub i8 %ch, 48\n  %d64 = zext i8 %d8 to i64\n  %db = call ptr @__bi_from_u64(i64 %d64)\n  %a10 = call ptr @__bi_mul(ptr %acc, ptr %ten)\n  %nacc = call ptr @__bi_add(ptr %a10, ptr %db)\n  %ni = add i64 %i, 1\n  br label %lp\ndn:\n  br i1 %isn, label %neg, label %pos\nneg:\n  %z1 = call ptr @__bi_from_u64(i64 0)\n  %res = call ptr @__bi_sub(ptr %z1, ptr %acc)\n  ret ptr %res\npos:\n  ret ptr %acc\n}\n"
@@ -6100,7 +6691,7 @@ i32 main(i32 argc, str* argv) {
         return 0
     }
     if (cmd == "words") {
-        print("Ключевые слова: also, any, async, await, break, case, catch, class, clear, const, cont, cswitch, dict, do, dyn, elif, else, explicit, false, fix, for, global, heap, if, implicit, in, import, interface, implements, let, list, lock, mall, match, new, object, operator, out, params, print, private, protected, ptr, public, raw, read, readonly, reall, ref, return, scope, stack, static, str, string, struct, switch, this, threadlocal, throw, true, try, var, var_dyn_type, var_type, void, volatile, wait, weak, while, yield")
+        print("Ключевые слова: also, any, async, await, break, case, catch, class, clear, const, cont, cswitch, defer, dict, do, dyn, elif, else, explicit, false, fix, for, global, heap, if, implicit, in, import, interface, implements, let, list, lock, mall, match, module, new, object, operator, out, params, print, private, protected, ptr, pub, public, raw, read, readonly, reall, ref, return, scope, stack, static, str, string, struct, switch, this, threadlocal, throw, true, try, var, var_dyn_type, var_type, void, volatile, wait, weak, when, while, yield")
         print("Типы: void, i1, bool, i8, i16, i24, i32, i48, i64, i96, i128, bi, float, double, decimal, bdecimal, char, str, string, ptr, dyn, list, dict, object, any, Thread, var_type, var_dyn_type, var_int, var_dyn_int")
         print("Встроенные: print, read, typeof, mall, reall, clear, len, push, pop, resize, min, max, abs, swap, sqrt, floor, ceil, round, fabs, sin, cos, tan, log, exp, pow, str_to_i, str_to_f, str_split, str_join, str_trim, str_find, str_replace, str_to_upper, str_to_lower, rand, srand, time, exit, sort, map_*, dict_*, list_new, pq_*, tcp_connect, tcp_listen, tcp_accept, tcp_send, tcp_recv, tcp_close, http_get, http_post, http_reply, file_read, file_write, now_ms, sys_exec, remove_file, llvm_compile")
         return 0
@@ -6114,7 +6705,7 @@ i32 main(i32 argc, str* argv) {
         if (run_test_file(argv[0], "hello.lang") != 0) { print("Failed: hello.lang Passed:", passed); return 1 }
         passed++
         i32 ti = 1
-        while (ti <= 53) {
+        while (ti <= 58) {
             str tf = "t" + str_from_i64(ti) + ".lang"
             if (run_test_file(argv[0], tf) != 0) {
                 print("Failed:", tf, "Passed:", passed)
