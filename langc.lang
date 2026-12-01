@@ -4169,6 +4169,11 @@ void gen_stmt() {
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
             parse_errs++
             print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+        } elif (mod == "future" || mod == "__future__") {
+            i32 ln = 1
+            if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+            parse_errs++
+            print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
         }
         return
     }
@@ -4522,6 +4527,11 @@ void compile_prog() {
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
                 print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+            } elif (mod == "future" || mod == "__future__") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
             }
             cont
         }
@@ -4905,6 +4915,11 @@ void compile_prog() {
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
                 print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+            } elif (mod == "future" || mod == "__future__") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
             }
             cont
         }
