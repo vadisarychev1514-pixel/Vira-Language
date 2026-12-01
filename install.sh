@@ -37,7 +37,7 @@ EOF
   ln -sf "$BIN_DIR/vira" "$BIN_DIR/lang"
 fi
 
-for f in bi_runtime.ll dec_runtime.ll sd_runtime.ll README.md УЧЕБНИК.md; do
+for f in bi_runtime.ll dec_runtime.ll sd_runtime.ll net_runtime.ll README.md УЧЕБНИК.md; do
   if [[ -f "$SCRIPT_DIR/$f" ]]; then
     install -m 644 "$SCRIPT_DIR/$f" "$SHARE_DIR/$f"
   fi
