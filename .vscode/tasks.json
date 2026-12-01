@@ -2,9 +2,9 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "LANG: Собрать и запустить",
+      "label": "CT: Собрать и запустить",
       "type": "shell",
-      "command": "./lang run \"${file}\"",
+      "command": "./ct run \"${file}\"",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -15,23 +15,13 @@
       "problemMatcher": []
     },
     {
-      "label": "LANG: Собрать и запустить (--debug)",
+      "label": "CT: Собрать и запустить (--debug)",
       "type": "shell",
-      "command": "./lang run \"${file}\" --debug",
+      "command": "./ct run \"${file}\" --debug",
       "options": {
         "cwd": "${workspaceFolder}"
       },
       "group": "build",
-      "problemMatcher": []
-    },
-    {
-      "label": "LANG: Прогнать все тесты",
-      "type": "shell",
-      "command": "./lang test",
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "group": "test",
       "problemMatcher": []
     }
   ]
