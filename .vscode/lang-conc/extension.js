@@ -274,10 +274,13 @@ function activate(context) {
     const ws = vscode.workspace.getWorkspaceFolder(document.uri);
     const cwd = ws ? ws.uri.fsPath : path.dirname(document.uri.fsPath);
     const candidates = [
+      path.join(cwd, 'vira'),
       path.join(cwd, 'ct'),
       path.join(cwd, 'lang'),
+      path.join(path.dirname(document.uri.fsPath), 'vira'),
       path.join(path.dirname(document.uri.fsPath), 'ct'),
       path.join(path.dirname(document.uri.fsPath), 'lang'),
+      path.join(process.env.HOME || '', '.local', 'bin', 'vira'),
       path.join(process.env.HOME || '', '.local', 'bin', 'ct'),
       path.join(process.env.HOME || '', '.local', 'bin', 'lang')
     ];
