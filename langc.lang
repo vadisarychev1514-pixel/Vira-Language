@@ -668,7 +668,7 @@ i32 find_struct(str name) {
 i32 is_type_kw(str w) {
     if (w == "i1" || w == "bool" || w == "i8" || w == "i16" || w == "i24" || w == "i32" || w == "i48" || w == "i64" || w == "i96" || w == "i128" || w == "bi" || w == "enum") { return 1 }
     if (w == "int" || w == "void" || w == "str" || w == "string" || w == "char" || w == "ptr" || w == "float" || w == "double" || w == "decimal" || w == "bdecimal") { return 1 }
-    if (w == "dyn" || w == "var_type" || w == "var_dyn_type" || w == "list" || w == "dict" || w == "object" || w == "any" || w == "Thread") { return 1 }
+    if (w == "dyn" || w == "var_type" || w == "var_dyn_type" || w == "list" || w == "dict" || w == "object" || w == "any" || w == "Thread" || w == "HttpClient" || w == "HttpResponse" || w == "TcpListener" || w == "TcpClient") { return 1 }
     if (len(w) > 8) {
         if (str_sub(w, 0, 8) == "var_dyn_") {
             str sub = str_sub(w, 8, len(w))
@@ -717,7 +717,9 @@ str to_llvm_ty(str w) {
     if (w == "double" || w == "decimal") { return "double" }
     if (w == "bdecimal") { return "%Dec*" }
     if (w == "dyn" || w == "var_dyn_type" || w == "object" || w == "any") { return "%__Dyn" }
-    if (w == "Thread") { return "ptr" }
+    if (w == "Thread" || w == "HttpClient") { return "ptr" }
+    if (w == "HttpResponse") { return "%__HttpResp" }
+    if (w == "TcpListener" || w == "TcpClient") { return "i32" }
     if (w == "var_type") { return "i64" }
     if (w == "object" || w == "any") { return "i64" }
     if (len(w) > 8) {
@@ -1946,6 +1948,26 @@ str gen_primary() {
             }
             return "%" + aname + ":" + agg
         }
+        if (v == "new" && (pk_val(0) == "HttpClient" || pk_val(0) == "TcpListener" || pk_val(0) == "TcpClient")) {
+            v = pk_val(0); tk_pos++
+        }
+        if (v == "HttpClient" && pk_val(0) == "(") {
+            expect("("); expect(")")
+            str r = fresh_tmp(); emit("  %" + r + " = call ptr @__net_client_new()")
+            return "ptr:%" + r
+        }
+        if (v == "TcpListener" && pk_val(0) == "(") {
+            expect("("); str p = gen_expr(); expect(")")
+            str pv = cast_val(res_val(p), res_ty(p), "i32")
+            str r = fresh_tmp(); emit("  %" + r + " = call i32 @__net_tcp_listen(i32 " + pv + ")")
+            return "i32:%" + r
+        }
+        if (v == "TcpClient" && pk_val(0) == "(") {
+            expect("("); str h = gen_expr(); expect(","); str p = gen_expr(); expect(")")
+            str pv = cast_val(res_val(p), res_ty(p), "i32")
+            str r = fresh_tmp(); emit("  %" + r + " = call i32 @__net_tcp_connect(ptr " + res_val(h) + ", i32 " + pv + ")")
+            return "i32:%" + r
+        }
         if (v == "new" && pk_kind(0) == 3 && find_struct(pk_val(0)) >= 0) {
             v = pk_val(0); tk_pos++
         }
@@ -2482,6 +2504,40 @@ str gen_postfix() {
                 print("Access error: private member", stname + "." + fname)
             }
             if (accept("(") == 1) {
+                if (bt == "ptr" && (fname == "set_header" || fname == "add_header")) {
+                    str k = gen_expr(); expect(","); str val = gen_expr(); expect(")")
+                    emit("  call void @__net_client_set_header(ptr " + res_val(e) + ", ptr " + res_val(k) + ", ptr " + res_val(val) + ")")
+                    e = "i32:0"
+                    cont
+                }
+                if (bt == "ptr" && (fname == "get" || fname == "get_string" || fname == "delete")) {
+                    str u = gen_expr(); expect(")")
+                    str mptr = "@.str_m_get"
+                    if (fname == "delete") { mptr = "@.str_m_del" }
+                    str r = fresh_tmp(); emit("  %" + r + " = call %__HttpResp @__net_client_req(ptr " + res_val(e) + ", ptr " + mptr + ", ptr " + res_val(u) + ", ptr @.str_empty)")
+                    if (fname == "get_string") {
+                        str b = fresh_tmp(); emit("  %" + b + " = extractvalue %__HttpResp %" + r + ", 1")
+                        e = "i8*:%" + b
+                    } else {
+                        e = "%__HttpResp:%" + r
+                    }
+                    cont
+                }
+                if (bt == "ptr" && (fname == "post" || fname == "post_json" || fname == "put")) {
+                    str u = gen_expr(); expect(","); str bd = gen_expr(); expect(")")
+                    str mptr = "@.str_m_post"
+                    if (fname == "put") { mptr = "@.str_m_put" }
+                    str r = fresh_tmp(); emit("  %" + r + " = call %__HttpResp @__net_client_req(ptr " + res_val(e) + ", ptr " + mptr + ", ptr " + res_val(u) + ", ptr " + res_val(bd) + ")")
+                    e = "%__HttpResp:%" + r
+                    cont
+                }
+                if (bt == "i32" && (fname == "start" || fname == "stop" || fname == "close" || fname == "accept" || fname == "send" || fname == "recv")) {
+                    if (fname == "start") { expect(")"); e = "i32:0"; cont }
+                    if (fname == "stop" || fname == "close") { expect(")"); emit("  call void @__net_tcp_close(i32 " + res_val(e) + ")"); e = "i32:0"; cont }
+                    if (fname == "accept") { expect(")"); str r = fresh_tmp(); emit("  %" + r + " = call i32 @__net_tcp_accept(i32 " + res_val(e) + ")"); e = "i32:%" + r; cont }
+                    if (fname == "send") { str m = gen_expr(); expect(")"); str r = fresh_tmp(); emit("  %" + r + " = call i64 @__net_tcp_send(i32 " + res_val(e) + ", ptr " + res_val(m) + ")"); e = "i64:%" + r; cont }
+                    if (fname == "recv") { str mb = gen_expr(); expect(")"); str mv = cast_val(res_val(mb), res_ty(mb), "i64"); str r = fresh_tmp(); emit("  %" + r + " = call ptr @__net_tcp_recv(i32 " + res_val(e) + ", i64 " + mv + ")"); e = "i8*:%" + r; cont }
+                }
                 if (bt == "ptr" && (fname == "start" || fname == "join")) {
                     expect(")")
                     if (fname == "start") {
@@ -2623,6 +2679,19 @@ str gen_postfix() {
                     e = rt + ":%" + r
                 }
                 cont
+            }
+            if (bt == "%__HttpResp") {
+                if (fname == "status") { str fv = fresh_tmp(); emit("  %" + fv + " = extractvalue %__HttpResp " + res_val(e) + ", 0"); e = "i32:%" + fv; cont }
+                if (fname == "body" || fname == "content") { str fv = fresh_tmp(); emit("  %" + fv + " = extractvalue %__HttpResp " + res_val(e) + ", 1"); e = "i8*:%" + fv; cont }
+                if (fname == "headers") { str fv = fresh_tmp(); emit("  %" + fv + " = extractvalue %__HttpResp " + res_val(e) + ", 2"); e = "i8*:%" + fv; cont }
+                if (fname == "ok") {
+                    str stv = fresh_tmp(); emit("  %" + stv + " = extractvalue %__HttpResp " + res_val(e) + ", 0")
+                    str ge = fresh_tmp(); emit("  %" + ge + " = icmp sge i32 %" + stv + ", 200")
+                    str lt = fresh_tmp(); emit("  %" + lt + " = icmp slt i32 %" + stv + ", 300")
+                    str okb = fresh_tmp(); emit("  %" + okb + " = and i1 %" + ge + ", %" + lt)
+                    e = "i1:%" + okb
+                    cont
+                }
             }
             if (is_in_list(union_names, stname) == 1) {
                 str uft = find_union_field_ty(stname, fname)
@@ -5571,6 +5640,7 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     str llpath = base + ".ll"
 
     str hdr = "%__Dyn = type { i8, i128 }\n"
+    hdr = hdr + "%__HttpResp = type { i32, ptr, ptr }\n"
     hdr = hdr + "%__DynArr = type { ptr, i64, i64, i64 }\n"
     hdr = hdr + "%__Map = type { ptr, ptr, ptr, i64, i64 }\n"
     i32 sti = 0
@@ -5780,10 +5850,42 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
         hdr = hdr + "declare i32 @getaddrinfo(ptr, ptr, ptr, ptr)\n"
         hdr = hdr + "declare void @freeaddrinfo(ptr)\n"
         hdr = hdr + "declare i16 @htons(i16)\n"
+        hdr = hdr + "declare ptr @dlopen(ptr, i32)\n"
+        hdr = hdr + "declare ptr @dlsym(ptr, ptr)\n"
         hdr = hdr + "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n"
-        hdr = hdr + "@.fmt_http_get = private unnamed_addr constant [49 x i8] c\"GET %s HTTP/1.1\\0D\\0AHost: %s\\0D\\0AConnection: close\\0D\\0A\\0D\\0A\\00\"\n"
-        hdr = hdr + "@.fmt_http_post = private unnamed_addr constant [100 x i8] c\"POST %s HTTP/1.1\\0D\\0AHost: %s\\0D\\0AContent-Length: %lld\\0D\\0AContent-Type: text/plain\\0D\\0AConnection: close\\0D\\0A\\0D\\0A%s\\00\"\n"
+        hdr = hdr + "@__ssl_handle = internal global ptr null\n"
+        hdr = hdr + "@__fn_tls_method = internal global ptr null\n"
+        hdr = hdr + "@__fn_ctx_new = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_new = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_fd = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_ctrl = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_conn = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_wr = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_rd = internal global ptr null\n"
+        hdr = hdr + "@__fn_ssl_free = internal global ptr null\n"
+        hdr = hdr + "@__fn_ctx_free = internal global ptr null\n"
+        hdr = hdr + "@.str_libssl3 = private unnamed_addr constant [12 x i8] c\"libssl.so.3\\00\"\n"
+        hdr = hdr + "@.str_libssl = private unnamed_addr constant [10 x i8] c\"libssl.so\\00\"\n"
+        hdr = hdr + "@.str_tls_meth = private unnamed_addr constant [18 x i8] c\"TLS_client_method\\00\"\n"
+        hdr = hdr + "@.str_ctx_new = private unnamed_addr constant [12 x i8] c\"SSL_CTX_new\\00\"\n"
+        hdr = hdr + "@.str_ssl_new = private unnamed_addr constant [8 x i8] c\"SSL_new\\00\"\n"
+        hdr = hdr + "@.str_ssl_fd = private unnamed_addr constant [11 x i8] c\"SSL_set_fd\\00\"\n"
+        hdr = hdr + "@.str_ssl_ctrl = private unnamed_addr constant [9 x i8] c\"SSL_ctrl\\00\"\n"
+        hdr = hdr + "@.str_ssl_conn = private unnamed_addr constant [12 x i8] c\"SSL_connect\\00\"\n"
+        hdr = hdr + "@.str_ssl_wr = private unnamed_addr constant [10 x i8] c\"SSL_write\\00\"\n"
+        hdr = hdr + "@.str_ssl_rd = private unnamed_addr constant [9 x i8] c\"SSL_read\\00\"\n"
+        hdr = hdr + "@.str_ssl_free = private unnamed_addr constant [9 x i8] c\"SSL_free\\00\"\n"
+        hdr = hdr + "@.str_ctx_free = private unnamed_addr constant [13 x i8] c\"SSL_CTX_free\\00\"\n"
+        hdr = hdr + "@.fmt_http_req = private unnamed_addr constant [72 x i8] c\"%s %s HTTP/1.1\\0D\\0AHost: %s\\0D\\0AUser-Agent: Vira/2.0\\0D\\0A%sConnection: close\\0D\\0A\\0D\\0A\\00\"\n"
+        hdr = hdr + "@.fmt_http_req_b = private unnamed_addr constant [96 x i8] c\"%s %s HTTP/1.1\\0D\\0AHost: %s\\0D\\0AUser-Agent: Vira/2.0\\0D\\0A%sContent-Length: %lld\\0D\\0AConnection: close\\0D\\0A\\0D\\0A%s\\00\"\n"
         hdr = hdr + "@.fmt_http_reply = private unnamed_addr constant [103 x i8] c\"HTTP/1.1 200 OK\\0D\\0AContent-Length: %lld\\0D\\0AContent-Type: text/html; charset=utf-8\\0D\\0AConnection: close\\0D\\0A\\0D\\0A%s\\00\"\n"
+        hdr = hdr + "@.fmt_make_url = private unnamed_addr constant [15 x i8] c\"http://%s:%d%s\\00\"\n"
+        hdr = hdr + "@.str_m_get = private unnamed_addr constant [4 x i8] c\"GET\\00\"\n"
+        hdr = hdr + "@.str_m_post = private unnamed_addr constant [5 x i8] c\"POST\\00\"\n"
+        hdr = hdr + "@.str_m_put = private unnamed_addr constant [4 x i8] c\"PUT\\00\"\n"
+        hdr = hdr + "@.str_m_del = private unnamed_addr constant [7 x i8] c\"DELETE\\00\"\n"
+        hdr = hdr + "@.str_hdr_txt = private unnamed_addr constant [27 x i8] c\"Content-Type: text/plain\\0D\\0A\\00\"\n"
+        hdr = hdr + "@.fmt_add_hdr = private unnamed_addr constant [11 x i8] c\"%s%s: %s\\0D\\0A\\00\"\n"
         rt = rt + read_rt("net_runtime.ll")
     }
     str out = hdr + rt + body
