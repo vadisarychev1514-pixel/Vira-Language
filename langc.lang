@@ -5662,6 +5662,7 @@ void print_usage() {
     print("  lang check <file.ce>             Проверить синтаксис")
     print("  lang clean                       Очистить bin/, *.ll, *.o, *.out")
     print("  lang words                       Ключевые слова, типы и встроенные")
+    print("  lang zen                         Дзен языка C EXTRA (CT)")
     print("  lang --version | --help          Версия и справка")
     print("Флаги: -o <out>, --fast/--release (-c Release), --debug (-c Debug), --emit-ll, --emit-obj, --target <triple>")
 }
@@ -5679,6 +5680,21 @@ i32 main(i32 argc, str* argv) {
     }
     if (cmd == "--version" || cmd == "-v") {
         print("LANG CONC / CT v2.0 (self-hosted, LLVM 19 + LLD)")
+        return 0
+    }
+    if (cmd == "zen") {
+        print("The Zen of C EXTRA (CT):")
+        print("")
+        print("Нативная скорость лучше интерпретатора.")
+        print("Явная память лучше скрытых пауз сборщика мусора.")
+        print("Простота синтаксиса C# и Python лучше церемоний C++.")
+        print("Один автономный бинарник лучше зоопарка зависимостей.")
+        print("10 мс на сборку лучше минут ожидания.")
+        print("Стек и scope лучше утечек.")
+        print("Типы спасают от багов, но dyn и object всегда под рукой.")
+        print("Не бойтесь unsafe и указателей, когда нужна полная власть над железом.")
+        print("Ошибки должны ловиться на этапе проверки, а не в продакшене.")
+        print("Компилятор, написанный на самом себе — лучшая проверка языка.")
         return 0
     }
     if (cmd == "clean") {
