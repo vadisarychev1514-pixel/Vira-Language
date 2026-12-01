@@ -1,8 +1,8 @@
-# C EXTRA (`.ce`) & LANG CONC (`.lang`) — self-hosted компилятор
+# Vira (`.va`) & LANG CONC (`.lang`) — self-hosted компилятор
 
 Репозиторий объединяет два варианта:
-- **CE (`ce/`, расширение `.ce`)** — чистый язык **C EXTRA** с быстрой установкой (`install.sh`), примером `hello.ce` и расширением VS Code.
-- **LANG (корень репозитория, расширение `.lang`)** — расширенная версия и полный исходный код self-hosted компилятора (`langc.lang`), `llvm_bridge.cpp`, рантаймы и 54 теста.
+- **Vira (ветка `CE`, расширение `.va`)** — чистый язык **Vira** с быстрой установкой (`install.sh`), примером `hello.va` и расширением VS Code.
+- **LANG (ветка `LANG`, расширение `.lang`)** — расширенная версия и полный исходный код self-hosted компилятора (`langc.lang`), `llvm_bridge.cpp`, рантаймы и 54 теста.
 
 100% self-hosted компилятор языка LANG CONC / CT (C Tetra). Написан на самом языке (`langc.lang`), генерирует LLVM IR в памяти и собирает нативные бинарники через встроенные **LLVM 19 + LLD** без внешнего `clang` и Python.
 

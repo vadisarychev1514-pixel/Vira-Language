@@ -4168,22 +4168,22 @@ void gen_stmt() {
             i32 ln = 1
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
             parse_errs++
-            print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+            print("Error: don't even dream — Vira compiles in 10 ms and runs native! at line", ln)
         } elif (mod == "future" || mod == "__future__") {
             i32 ln = 1
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
             parse_errs++
-            print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
+            print("Error: leave it for Python — Vira is the future now! at line", ln)
         } elif (mod == "gc") {
             i32 ln = 1
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
             parse_errs++
-            print("Error: no stop-the-world pauses here — C EXTRA uses stack, scope & RAII! at line", ln)
+            print("Error: no stop-the-world pauses here — Vira uses stack, scope & RAII! at line", ln)
         } elif (mod == "hyprland") {
             i32 ln = 1
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
             parse_errs++
-            print("Error: tiling at 144Hz? C EXTRA compiles in 10ms — smooth enough! at line", ln)
+            print("Error: tiling at 144Hz? Vira compiles in 10ms — smooth enough! at line", ln)
         } elif (mod == "pep8") {
             i32 ln = 1
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
@@ -4541,22 +4541,22 @@ void compile_prog() {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+                print("Error: don't even dream — Vira compiles in 10 ms and runs native! at line", ln)
             } elif (mod == "future" || mod == "__future__") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
+                print("Error: leave it for Python — Vira is the future now! at line", ln)
             } elif (mod == "gc") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: no stop-the-world pauses here — C EXTRA uses stack, scope & RAII! at line", ln)
+                print("Error: no stop-the-world pauses here — Vira uses stack, scope & RAII! at line", ln)
             } elif (mod == "hyprland") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: tiling at 144Hz? C EXTRA compiles in 10ms — smooth enough! at line", ln)
+                print("Error: tiling at 144Hz? Vira compiles in 10ms — smooth enough! at line", ln)
             } elif (mod == "pep8") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
@@ -4944,22 +4944,22 @@ void compile_prog() {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+                print("Error: don't even dream — Vira compiles in 10 ms and runs native! at line", ln)
             } elif (mod == "future" || mod == "__future__") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
+                print("Error: leave it for Python — Vira is the future now! at line", ln)
             } elif (mod == "gc") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: no stop-the-world pauses here — C EXTRA uses stack, scope & RAII! at line", ln)
+                print("Error: no stop-the-world pauses here — Vira uses stack, scope & RAII! at line", ln)
             } elif (mod == "hyprland") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
-                print("Error: tiling at 144Hz? C EXTRA compiles in 10ms — smooth enough! at line", ln)
+                print("Error: tiling at 144Hz? Vira compiles in 10ms — smooth enough! at line", ln)
             } elif (mod == "pep8") {
                 i32 ln = 1
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
@@ -5486,6 +5486,8 @@ str read_rt(str name) {
         r = file_read(bdir + name)
         if (len(r) > 0) { return r }
     }
+    r = file_read("/usr/local/share/vira/" + name)
+    if (len(r) > 0) { return r }
     return file_read("/usr/local/share/ct/" + name)
 }
 
@@ -5745,19 +5747,19 @@ i32 run_test_file(str self_bin, str file) {
 }
 
 void print_usage() {
-    print("LANG CONC / CT (C EXTRA) v2.0 (100% self-hosted, embedded LLVM 19 + LLD)")
+    print("Vira v2.0 (100% self-hosted, embedded LLVM 19 + LLD)")
     print("Использование:")
-    print("  lang new console [dir]           Создать проект (ct.proj + main.ce)")
-    print("  lang new class <Name>            Создать шаблон класса <Name>.ce")
-    print("  lang new <file.ce>               Создать файл (.ce / .lang)")
-    print("  lang build [file|proj] [flags]   Собрать проект или файл")
-    print("  lang run [file|proj] [flags]     Собрать и запустить")
-    print("  lang test [file.lang]            Запустить тесты")
-    print("  lang check <file.ce>             Проверить синтаксис")
-    print("  lang clean                       Очистить bin/, *.ll, *.o, *.out")
-    print("  lang words                       Ключевые слова, типы и встроенные")
-    print("  lang zen                         Дзен языка C EXTRA (CT)")
-    print("  lang --version | --help          Версия и справка")
+    print("  vira new console [dir]           Создать проект (vira.proj + main.va)")
+    print("  vira new class <Name>            Создать шаблон класса <Name>.va")
+    print("  vira new <file.va>               Создать файл (.va / .lang)")
+    print("  vira build [file|proj] [flags]   Собрать проект или файл")
+    print("  vira run [file|proj] [flags]     Собрать и запустить")
+    print("  vira test [file]                 Запустить тесты")
+    print("  vira check <file.va>             Проверить синтаксис")
+    print("  vira clean                       Очистить bin/, *.ll, *.o, *.out")
+    print("  vira words                       Ключевые слова, типы и встроенные")
+    print("  vira zen                         Дзен языка Vira")
+    print("  vira --version | --help          Версия и справка")
     print("Флаги: -o <out>, --fast/--release (-c Release), --debug (-c Debug), --emit-ll, --emit-obj, --target <triple>")
 }
 
@@ -5773,11 +5775,11 @@ i32 main(i32 argc, str* argv) {
         return 0
     }
     if (cmd == "--version" || cmd == "-v") {
-        print("LANG CONC / CT v2.0 (self-hosted, LLVM 19 + LLD)")
+        print("Vira v2.0 (self-hosted, LLVM 19 + LLD)")
         return 0
     }
     if (cmd == "zen") {
-        print("The Zen of C EXTRA (CT):")
+        print("The Zen of Vira:")
         print("")
         print("Нативная скорость лучше интерпретатора.")
         print("Явная память лучше скрытых пауз сборщика мусора.")
@@ -5808,7 +5810,7 @@ i32 main(i32 argc, str* argv) {
     }
     if (cmd == "new") {
         if (argc < 3) {
-            print("Usage: lang new <console [dir] | class <Name> | file.ce>")
+            print("Usage: vira new <console [dir] | class <Name> | file.va>")
             return 1
         }
         if (argv[2] == "console") {
@@ -5822,20 +5824,20 @@ i32 main(i32 argc, str* argv) {
             }
             str pfx = ""
             if (dir != ".") { pfx = dir + "/" }
-            file_write(pfx + "ct.proj", "name=" + pname + "\nentry=main.ce\nout=bin/" + pname + "\nfast=0\n")
-            file_write(pfx + "main.ce", "# " + pname + " (C EXTRA)\n\ni32 main() {\n    print(\"Hello, " + pname + "!\")\n    return 0\n}\n")
+            file_write(pfx + "vira.proj", "name=" + pname + "\nentry=main.va\nout=bin/" + pname + "\nfast=0\n")
+            file_write(pfx + "main.va", "# " + pname + " (Vira)\n\ni32 main() {\n    print(\"Hello, " + pname + "!\")\n    return 0\n}\n")
             file_write(pfx + ".gitignore", "bin/\n*.ll\n*.o\n*.out\n")
-            print("Создан проект console:", pfx + "ct.proj")
+            print("Создан проект console:", pfx + "vira.proj")
             return 0
         }
         if (argv[2] == "class") {
-            if (argc < 4) { print("Usage: lang new class <Name>"); return 1 }
+            if (argc < 4) { print("Usage: vira new class <Name>"); return 1 }
             str cname = argv[3]
-            file_write(cname + ".ce", "class " + cname + " {\n    i32 id\n    " + cname + "(i32 id) {\n        this.id = id\n    }\n}\n")
-            print("Создан класс", cname + ".ce")
+            file_write(cname + ".va", "class " + cname + " {\n    i32 id\n    " + cname + "(i32 id) {\n        this.id = id\n    }\n}\n")
+            print("Создан класс", cname + ".va")
             return 0
         }
-        file_write(argv[2], "# LANG CONC\n\nint main() {\n    print(42)\n    return 0\n}\n")
+        file_write(argv[2], "# Vira\n\ni32 main() {\n    print(42)\n    return 0\n}\n")
         print("Создан", argv[2])
         return 0
     }
@@ -5876,12 +5878,14 @@ i32 main(i32 argc, str* argv) {
             path = argv[2]
             arg_start = 3
         } else {
-            if (len(file_read("ct.proj")) > 0) { path = "ct.proj" }
+            if (len(file_read("vira.proj")) > 0) { path = "vira.proj" }
+            elif (len(file_read("ct.proj")) > 0) { path = "ct.proj" }
             elif (len(file_read("lang.proj")) > 0) { path = "lang.proj" }
+            elif (len(file_read("main.va")) > 0) { path = "main.va" }
             elif (len(file_read("main.ce")) > 0) { path = "main.ce" }
             elif (len(file_read("main.lang")) > 0) { path = "main.lang" }
             else {
-                print("Error: no ct.proj, lang.proj or source file specified")
+                print("Error: no vira.proj, ct.proj or source file specified")
                 return 1
             }
             arg_start = 2
@@ -5892,15 +5896,16 @@ i32 main(i32 argc, str* argv) {
     i32 emit_obj = 0
     str target_triple = ""
     str out_override = ""
-    if (str_ends(path, ".proj") == 0 && str_ends(path, ".ce") == 0 && str_ends(path, ".lang") == 0) {
-        if (len(file_read(path + "/ct.proj")) > 0) { path = path + "/ct.proj" }
+    if (str_ends(path, ".proj") == 0 && str_ends(path, ".va") == 0 && str_ends(path, ".ce") == 0 && str_ends(path, ".lang") == 0) {
+        if (len(file_read(path + "/vira.proj")) > 0) { path = path + "/vira.proj" }
+        elif (len(file_read(path + "/ct.proj")) > 0) { path = path + "/ct.proj" }
         elif (len(file_read(path + "/lang.proj")) > 0) { path = path + "/lang.proj" }
     }
     if (str_ends(path, ".proj") == 1) {
         str ptxt = file_read(path)
         if (len(ptxt) == 0) { print("Error: cannot read project", path); return 1 }
         str pdir = get_dir(path)
-        str p_entry = "main.ce"
+        str p_entry = "main.va"
         str p_out = ""
         dyn str[] plines = str_split(ptxt, "\n")
         i32 pli = 0
