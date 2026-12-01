@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo.svg" width="128" alt="C EXTRA Logo">
+  <img src="logo.svg" width="128" alt="Vira Logo">
 </p>
 
-# C EXTRA (`.ce`) & LANG CONC (`.lang`)
+# Vira (`.va`) & LANG CONC (`.lang`)
 
 Автономный **self-hosted компилятор** со встроенным бэкендом **LLVM 19 + LLD** (без внешнего `clang`, `gcc` или Python).
 Компилирует простые программы за **~10–12 мс**, генерирует нативный ELF (x86_64 / AArch64) и сочетает нативную скорость C/LLVM с удобством C# и Python.
@@ -14,7 +14,7 @@
 | Ветка | Назначение |
 |---|---|
 | **`main`** | Главная страница, документация и лицензия (`MIT`) |
-| **[`CE`](../../tree/CE)** | Чистый дистрибутив **C EXTRA (`.ce`)**: `install.sh`, `uninstall.sh`, `hello.ce`, учебник, рантаймы и расширение VS Code |
+| **[`CE`](../../tree/CE)** | Чистый дистрибутив **Vira (`.va`)**: `install.sh`, `uninstall.sh`, `hello.va`, учебник, рантаймы и расширение VS Code |
 | **[`LANG`](../../tree/LANG)** | Полная расширенная версия: исходный код компилятора (`langc.lang`), `llvm_bridge.cpp`, рантаймы и 54 автотеста (`hello.lang`–`t53.lang`) |
 
 ---
@@ -26,12 +26,12 @@
 ./install.sh
 
 # Создать и запустить проект
-ct new console myapp
+vira new console myapp
 cd myapp
-ct run
+vira run
 ```
 
-Пример на `.ce` (**C EXTRA**):
+Пример на `.va` (**Vira**):
 
 ```csharp
 string name;
