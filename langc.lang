@@ -4162,6 +4162,16 @@ void gen_stmt() {
         emit("  call i32 (ptr, ...) @printf(ptr @.fmt_nl)")
         return
     }
+    if (accept("import") == 1) {
+        str mod = pk_val(0); tk_pos++; accept(";")
+        if (mod == "slow") {
+            i32 ln = 1
+            if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+            parse_errs++
+            print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+        }
+        return
+    }
     if (accept("also") == 1) { expect("if"); gen_if(); return }
     if (accept("if") == 1) {
         gen_if()
@@ -4505,6 +4515,16 @@ void compile_prog() {
     i32 saved = tk_pos
     while (pk_kind(0) != 0) {
         while (at("[") == 1) { tk_pos++; while (at("]") == 0 && pk_kind(0) != 0) { tk_pos++ } accept("]") }
+        if (accept("import") == 1) {
+            str mod = pk_val(0); tk_pos++; accept(";")
+            if (mod == "slow") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+            }
+            cont
+        }
         if (accept("delegate") == 1) {
             dyn str[] del_el = []
             str drty = parse_ty_str(del_el)
@@ -4745,6 +4765,8 @@ void compile_prog() {
                 }
                 ci++
             }
+        } elif (accept("import") == 1) {
+            tk_pos++; accept(";")
         } elif (accept("enum") == 1) {
             str ename = pk_val(0); tk_pos++
             push(enum_type_names, ename)
@@ -4876,6 +4898,16 @@ void compile_prog() {
     i32 has_main = 0
     while (pk_kind(0) != 0) {
         while (at("[") == 1) { tk_pos++; while (at("]") == 0 && pk_kind(0) != 0) { tk_pos++ } accept("]") }
+        if (accept("import") == 1) {
+            str mod = pk_val(0); tk_pos++; accept(";")
+            if (mod == "slow") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: don't even dream — C EXTRA compiles in 10 ms and runs native! at line", ln)
+            }
+            cont
+        }
         if (accept("delegate") == 1) {
             dyn str[] del_el = []
             str drty = parse_ty_str(del_el)
@@ -5113,6 +5145,8 @@ void compile_prog() {
                 }
             }
             expect("}"); accept(";")
+        } elif (accept("import") == 1) {
+            tk_pos++; accept(";")
         } elif (accept("enum") == 1) {
             tk_pos++
             while (at("}") == 0 && pk_kind(0) != 0) { tk_pos++ }
