@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.svg" width="128" alt="C EXTRA Logo">
+</p>
+
 # C EXTRA (`.ce`) & LANG CONC (`.lang`)
 
 Автономный **self-hosted компилятор** со встроенным бэкендом **LLVM 19 + LLD** (без внешнего `clang`, `gcc` или Python).

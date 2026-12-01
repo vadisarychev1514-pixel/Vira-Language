@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Чёрный круг -->
+  <circle cx="256" cy="256" r="244" fill="#0B0B0D"/>
+  <!-- Белая буква C (слева-в центре) -->
+  <path d="M 232 162 A 96 96 0 1 0 232 350"
+        fill="none" stroke="#FFFFFF" stroke-width="44" stroke-linecap="round"/>
+  <!-- Три белых плюсика в вершинах равностороннего треугольника (справа от C) -->
+  <!-- Центр треугольника: (346, 256), радиус R = 74, вершины: (346, 182), (410, 293), (282, 293) -->
+  <!-- Верхний + (346, 182) -->
+  <path d="M 346 158 V 206 M 322 182 H 370"
+        fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+  <!-- Правый нижний + (410, 293) -->
+  <path d="M 410 269 V 317 M 386 293 H 434"
+        fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+  <!-- Левый нижний + (282, 293) -->
+  <path d="M 282 269 V 317 M 258 293 H 306"
+        fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+</svg>
