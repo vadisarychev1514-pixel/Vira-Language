@@ -1,6 +1,0 @@
-{
-  "code-runner.executorMapByGlob": {
-    "*.ce": "cd $dir && ct run $fileName",
-    "*.lang": "cd $dir && ./ct run $fileName"
-  }
-}
