@@ -1,0 +1,49 @@
+{
+  "name": "lang-conc",
+  "displayName": "CT / C EXTRA (.ce)",
+  "description": "SDK, подсветка синтаксиса, подсказки ключевых слов и сниппеты для языка C EXTRA / LANG CONC (.ce, .lang)",
+  "version": "0.2.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "activationEvents": [
+    "onLanguage:langconc"
+  ],
+  "main": "./extension.js",
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "langconc",
+        "aliases": [
+          "C EXTRA",
+          "CT",
+          "LANG CONC",
+          "langconc"
+        ],
+        "extensions": [
+          ".ce",
+          ".lang"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "langconc",
+        "scopeName": "source.langconc",
+        "path": "./syntaxes/langconc.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "langconc",
+        "path": "./snippets/langconc.json"
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "code-runner.executorMapByGlob": {
+    "*.lang": "cd $dir && ./lang run $fileName"
+  }
+}

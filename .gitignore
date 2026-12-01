@@ -1,0 +1,25 @@
+# Скомпилированные бинарники и объектные файлы
+lang
+lang_new
+lang19_static
+ct
+batch
+bf
+d
+e
+h
+q
+s
+t
+t_pre
+tempCodeRunnerFile
+tempCodeRunnerFile.lang
+a.lang
+fstr
+bin/
+*.o
+*.out
+
+# Сгенерированный LLVM IR (кроме рантаймов *_runtime.ll)
+*.ll
+!*_runtime.ll
