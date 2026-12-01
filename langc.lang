@@ -4174,6 +4174,21 @@ void gen_stmt() {
             if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
             parse_errs++
             print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
+        } elif (mod == "gc") {
+            i32 ln = 1
+            if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+            parse_errs++
+            print("Error: no stop-the-world pauses here — C EXTRA uses stack, scope & RAII! at line", ln)
+        } elif (mod == "hyprland") {
+            i32 ln = 1
+            if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+            parse_errs++
+            print("Error: tiling at 144Hz? C EXTRA compiles in 10ms — smooth enough! at line", ln)
+        } elif (mod == "pep8") {
+            i32 ln = 1
+            if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+            parse_errs++
+            print("Error: no 79-char limit or whitespace police here — use braces {} and enjoy life! at line", ln)
         }
         return
     }
@@ -4532,6 +4547,21 @@ void compile_prog() {
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
                 print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
+            } elif (mod == "gc") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: no stop-the-world pauses here — C EXTRA uses stack, scope & RAII! at line", ln)
+            } elif (mod == "hyprland") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: tiling at 144Hz? C EXTRA compiles in 10ms — smooth enough! at line", ln)
+            } elif (mod == "pep8") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: no 79-char limit or whitespace police here — use braces {} and enjoy life! at line", ln)
             }
             cont
         }
@@ -4920,6 +4950,21 @@ void compile_prog() {
                 if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
                 parse_errs++
                 print("Error: leave it for Python — C EXTRA is the future now! at line", ln)
+            } elif (mod == "gc") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: no stop-the-world pauses here — C EXTRA uses stack, scope & RAII! at line", ln)
+            } elif (mod == "hyprland") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: tiling at 144Hz? C EXTRA compiles in 10ms — smooth enough! at line", ln)
+            } elif (mod == "pep8") {
+                i32 ln = 1
+                if (tk_pos - 1 < len(tk_line)) { ln = tk_line[tk_pos - 1] }
+                parse_errs++
+                print("Error: no 79-char limit or whitespace police here — use braces {} and enjoy life! at line", ln)
             }
             cont
         }
