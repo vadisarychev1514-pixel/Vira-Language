@@ -315,7 +315,171 @@ not_found:
   ret ptr %resp
 }
 
-define internal %__HttpResp @__net_http_request(ptr %method, ptr %url, ptr %hdrs, ptr %body) {
+define internal void @__net_set_timeout(i32 %fd, i32 %ms) {
+entry:
+  %ok = icmp sgt i32 %ms, 0
+  br i1 %ok, label %apply, label %done
+apply:
+  %tv = alloca [16 x i8]
+  %ms64 = sext i32 %ms to i64
+  %sec = sdiv i64 %ms64, 1000
+  %rem = srem i64 %ms64, 1000
+  %usec = mul i64 %rem, 1000
+  store i64 %sec, ptr %tv
+  %up = getelementptr inbounds i8, ptr %tv, i64 8
+  store i64 %usec, ptr %up
+  call i32 @setsockopt(i32 %fd, i32 1, i32 20, ptr %tv, i32 16)
+  call i32 @setsockopt(i32 %fd, i32 1, i32 21, ptr %tv, i32 16)
+  br label %done
+done:
+  ret void
+}
+
+define internal i32 @__net_is_chunked(ptr %hdrs) {
+entry:
+  br label %lp
+lp:
+  %i = phi i64 [ 0, %entry ], [ %ni, %next ]
+  %p = getelementptr inbounds i8, ptr %hdrs, i64 %i
+  %c0 = load i8, ptr %p
+  %is0 = icmp eq i8 %c0, 0
+  br i1 %is0, label %no, label %chk
+chk:
+  %isc = icmp eq i8 %c0, 99
+  %isC = icmp eq i8 %c0, 67
+  %ok0 = or i1 %isc, %isC
+  br i1 %ok0, label %chk_rest, label %next
+chk_rest:
+  %p1 = getelementptr inbounds i8, ptr %p, i64 1
+  %c1 = load i8, ptr %p1
+  %p2 = getelementptr inbounds i8, ptr %p, i64 2
+  %c2 = load i8, ptr %p2
+  %p3 = getelementptr inbounds i8, ptr %p, i64 3
+  %c3 = load i8, ptr %p3
+  %p4 = getelementptr inbounds i8, ptr %p, i64 4
+  %c4 = load i8, ptr %p4
+  %p5 = getelementptr inbounds i8, ptr %p, i64 5
+  %c5 = load i8, ptr %p5
+  %p6 = getelementptr inbounds i8, ptr %p, i64 6
+  %c6 = load i8, ptr %p6
+  %ok1 = icmp eq i8 %c1, 104
+  %ok2 = icmp eq i8 %c2, 117
+  %ok3 = icmp eq i8 %c3, 110
+  %ok4 = icmp eq i8 %c4, 107
+  %ok5 = icmp eq i8 %c5, 101
+  %ok6 = icmp eq i8 %c6, 100
+  %a1 = and i1 %ok1, %ok2
+  %a2 = and i1 %ok3, %ok4
+  %a3 = and i1 %ok5, %ok6
+  %a12 = and i1 %a1, %a2
+  %all = and i1 %a12, %a3
+  br i1 %all, label %yes, label %next
+next:
+  %ni = add i64 %i, 1
+  br label %lp
+yes:
+  ret i32 1
+no:
+  ret i32 0
+}
+
+define internal ptr @__net_unchunk(ptr %src) {
+entry:
+  %slen = call i64 @strlen(ptr %src)
+  %tot = add i64 %slen, 1
+  %out = call ptr @malloc(i64 %tot)
+  br label %chunk_lp
+chunk_lp:
+  %si = phi i64 [ 0, %entry ], [ %si_next, %chunk_done ]
+  %di = phi i64 [ 0, %entry ], [ %di_next, %chunk_done ]
+  br label %hex_lp
+hex_lp:
+  %hi = phi i64 [ %si, %chunk_lp ], [ %hni, %hex_adv ]
+  %sz = phi i64 [ 0, %chunk_lp ], [ %nsz, %hex_adv ]
+  %hp = getelementptr inbounds i8, ptr %src, i64 %hi
+  %hc = load i8, ptr %hp
+  %is0 = icmp eq i8 %hc, 0
+  %iscr = icmp eq i8 %hc, 13
+  %isnl = icmp eq i8 %hc, 10
+  %issc = icmp eq i8 %hc, 59
+  %e1 = or i1 %is0, %iscr
+  %e2 = or i1 %isnl, %issc
+  %hend = or i1 %e1, %e2
+  br i1 %hend, label %hex_end, label %hex_dig
+hex_dig:
+  %ge0 = icmp uge i8 %hc, 48
+  %le9 = icmp ule i8 %hc, 57
+  %isd = and i1 %ge0, %le9
+  br i1 %isd, label %d_09, label %chk_af
+d_09:
+  %d0 = sub i8 %hc, 48
+  br label %hex_adv
+chk_af:
+  %gea = icmp uge i8 %hc, 97
+  %lef = icmp ule i8 %hc, 102
+  %isl = and i1 %gea, %lef
+  br i1 %isl, label %d_af, label %chk_AF
+d_af:
+  %d1 = sub i8 %hc, 87
+  br label %hex_adv
+chk_AF:
+  %geA = icmp uge i8 %hc, 65
+  %leF = icmp ule i8 %hc, 70
+  %isU = and i1 %geA, %leF
+  br i1 %isU, label %d_AF, label %hex_end
+d_AF:
+  %d2 = sub i8 %hc, 55
+  br label %hex_adv
+hex_adv:
+  %dv = phi i8 [ %d0, %d_09 ], [ %d1, %d_af ], [ %d2, %d_AF ]
+  %dv64 = zext i8 %dv to i64
+  %s16 = mul i64 %sz, 16
+  %nsz = add i64 %s16, %dv64
+  %hni = add i64 %hi, 1
+  br label %hex_lp
+hex_end:
+  %is_zero_chunk = icmp eq i64 %sz, 0
+  br i1 %is_zero_chunk, label %finish, label %skip_eol
+skip_eol:
+  %ei = phi i64 [ %hi, %hex_end ], [ %eni, %skip_eol_adv ]
+  %ep = getelementptr inbounds i8, ptr %src, i64 %ei
+  %ec = load i8, ptr %ep
+  %e0 = icmp eq i8 %ec, 0
+  br i1 %e0, label %finish, label %chk_lf
+chk_lf:
+  %is_lf = icmp eq i8 %ec, 10
+  br i1 %is_lf, label %copy_data, label %skip_eol_adv
+skip_eol_adv:
+  %eni = add i64 %ei, 1
+  br label %skip_eol
+copy_data:
+  %data_start = add i64 %ei, 1
+  %src_d = getelementptr inbounds i8, ptr %src, i64 %data_start
+  %dst_d = getelementptr inbounds i8, ptr %out, i64 %di
+  call ptr @memcpy(ptr %dst_d, ptr %src_d, i64 %sz)
+  %di_next = add i64 %di, %sz
+  %after_d = add i64 %data_start, %sz
+  ; skip trailing \r\n
+  %ap0 = getelementptr inbounds i8, ptr %src, i64 %after_d
+  %ac0 = load i8, ptr %ap0
+  %iscr2 = icmp eq i8 %ac0, 13
+  %a1 = select i1 %iscr2, i64 1, i64 0
+  %p_a1 = add i64 %after_d, %a1
+  %ap1 = getelementptr inbounds i8, ptr %src, i64 %p_a1
+  %ac1 = load i8, ptr %ap1
+  %isnl2 = icmp eq i8 %ac1, 10
+  %a2 = select i1 %isnl2, i64 1, i64 0
+  %si_next = add i64 %p_a1, %a2
+  br label %chunk_done
+chunk_done:
+  br label %chunk_lp
+finish:
+  %fep = getelementptr inbounds i8, ptr %out, i64 %di
+  store i8 0, ptr %fep
+  ret ptr %out
+}
+
+define internal %__HttpResp @__net_http_request(ptr %method, ptr %url, ptr %hdrs, ptr %body, i32 %timeout_ms) {
 entry:
   %host = alloca [256 x i8]
   %port = alloca i32
@@ -326,6 +490,7 @@ entry:
   %ok = icmp sge i32 %fd, 0
   br i1 %ok, label %build_req, label %fail
 build_req:
+  call void @__net_set_timeout(i32 %fd, i32 %timeout_ms)
   %blen = call i64 @strlen(ptr %body)
   %hlen = call i64 @strlen(ptr %hdrs)
   %rsize = add i64 %blen, %hlen
@@ -439,8 +604,16 @@ cleanup_fd:
   store i8 0, ptr %ep
   %st_code = call i32 @__net_parse_status(ptr %fb)
   %b_ptr = call ptr @__net_strip_headers(ptr %fb)
+  %is_chk = call i32 @__net_is_chunked(ptr %fb)
+  %do_uc = icmp eq i32 %is_chk, 1
+  br i1 %do_uc, label %unchunk_b, label %ret_resp
+unchunk_b:
+  %ub = call ptr @__net_unchunk(ptr %b_ptr)
+  br label %ret_resp
+ret_resp:
+  %final_b = phi ptr [ %b_ptr, %cleanup_fd ], [ %ub, %unchunk_b ]
   %r0 = insertvalue %__HttpResp undef, i32 %st_code, 0
-  %r1 = insertvalue %__HttpResp %r0, ptr %b_ptr, 1
+  %r1 = insertvalue %__HttpResp %r0, ptr %final_b, 1
   %r2 = insertvalue %__HttpResp %r1, ptr %fb, 2
   ret %__HttpResp %r2
 tls_fail:
@@ -463,7 +636,7 @@ fail:
 }
 
 define internal ptr @__net_http_get_url(ptr %url) {
-  %r = call %__HttpResp @__net_http_request(ptr @.str_m_get, ptr %url, ptr @.str_empty, ptr @.str_empty)
+  %r = call %__HttpResp @__net_http_request(ptr @.str_m_get, ptr %url, ptr @.str_empty, ptr @.str_empty, i32 30000)
   %b = extractvalue %__HttpResp %r, 1
   ret ptr %b
 }
@@ -471,13 +644,13 @@ define internal ptr @__net_http_get_url(ptr %url) {
 define internal ptr @__net_http_get(ptr %host, i32 %port, ptr %path) {
   %ubuf = alloca [1536 x i8]
   call i32 (ptr, i64, ptr, ...) @snprintf(ptr %ubuf, i64 1536, ptr @.fmt_make_url, ptr %host, i32 %port, ptr %path)
-  %r = call %__HttpResp @__net_http_request(ptr @.str_m_get, ptr %ubuf, ptr @.str_empty, ptr @.str_empty)
+  %r = call %__HttpResp @__net_http_request(ptr @.str_m_get, ptr %ubuf, ptr @.str_empty, ptr @.str_empty, i32 30000)
   %b = extractvalue %__HttpResp %r, 1
   ret ptr %b
 }
 
 define internal ptr @__net_http_post_url(ptr %url, ptr %body) {
-  %r = call %__HttpResp @__net_http_request(ptr @.str_m_post, ptr %url, ptr @.str_hdr_txt, ptr %body)
+  %r = call %__HttpResp @__net_http_request(ptr @.str_m_post, ptr %url, ptr @.str_hdr_txt, ptr %body, i32 30000)
   %b = extractvalue %__HttpResp %r, 1
   ret ptr %b
 }
@@ -493,12 +666,108 @@ entry:
   ret void
 }
 
+define internal void @__net_http_reply_ex(i32 %fd, i32 %code, ptr %ctype, ptr %body) {
+entry:
+  %blen = call i64 @strlen(ptr %body)
+  %rsize = add i64 %blen, 512
+  %resp = call ptr @malloc(i64 %rsize)
+  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %resp, i64 %rsize, ptr @.fmt_http_reply_ex, i32 %code, ptr %ctype, i64 %blen, ptr %body)
+  call i64 @__net_tcp_send(i32 %fd, ptr %resp)
+  call void @free(ptr %resp)
+  ret void
+}
+
+define internal ptr @__net_http_method(ptr %req) {
+entry:
+  %out = call ptr @malloc(i64 16)
+  br label %lp
+lp:
+  %i = phi i64 [ 0, %entry ], [ %ni, %adv ]
+  %lt15 = icmp slt i64 %i, 15
+  br i1 %lt15, label %chk, label %done
+chk:
+  %p = getelementptr inbounds i8, ptr %req, i64 %i
+  %c = load i8, ptr %p
+  %is0 = icmp eq i8 %c, 0
+  %issp = icmp eq i8 %c, 32
+  %stop = or i1 %is0, %issp
+  br i1 %stop, label %done, label %adv
+adv:
+  %op = getelementptr inbounds i8, ptr %out, i64 %i
+  store i8 %c, ptr %op
+  %ni = add i64 %i, 1
+  br label %lp
+done:
+  %ep = getelementptr inbounds i8, ptr %out, i64 %i
+  store i8 0, ptr %ep
+  ret ptr %out
+}
+
+define internal ptr @__net_http_path(ptr %req) {
+entry:
+  %out = call ptr @malloc(i64 1024)
+  br label %s1
+s1:
+  %i = phi i64 [ 0, %entry ], [ %ni, %s1_adv ]
+  %p = getelementptr inbounds i8, ptr %req, i64 %i
+  %c = load i8, ptr %p
+  %is0 = icmp eq i8 %c, 0
+  br i1 %is0, label %empty_ret, label %s1_chk
+s1_chk:
+  %issp = icmp eq i8 %c, 32
+  br i1 %issp, label %s2_start, label %s1_adv
+s1_adv:
+  %ni = add i64 %i, 1
+  br label %s1
+s2_start:
+  %st = add i64 %i, 1
+  br label %s2
+s2:
+  %j = phi i64 [ %st, %s2_start ], [ %nj, %s2_adv ]
+  %k = phi i64 [ 0, %s2_start ], [ %nk, %s2_adv ]
+  %lt = icmp slt i64 %k, 1023
+  br i1 %lt, label %s2_chk, label %done
+s2_chk:
+  %p2 = getelementptr inbounds i8, ptr %req, i64 %j
+  %c2 = load i8, ptr %p2
+  %z2 = icmp eq i8 %c2, 0
+  %sp2 = icmp eq i8 %c2, 32
+  %stop2 = or i1 %z2, %sp2
+  br i1 %stop2, label %done, label %s2_adv
+s2_adv:
+  %op = getelementptr inbounds i8, ptr %out, i64 %k
+  store i8 %c2, ptr %op
+  %nj = add i64 %j, 1
+  %nk = add i64 %k, 1
+  br label %s2
+done:
+  %ep = getelementptr inbounds i8, ptr %out, i64 %k
+  store i8 0, ptr %ep
+  ret ptr %out
+empty_ret:
+  store i8 0, ptr %out
+  ret ptr %out
+}
+
+define internal ptr @__net_http_body(ptr %req) {
+  %b = call ptr @__net_strip_headers(ptr %req)
+  ret ptr %b
+}
+
 define internal ptr @__net_client_new() {
-  %c = call ptr @malloc(i64 8)
+  %c = call ptr @malloc(i64 16)
   %h = call ptr @malloc(i64 1)
   store i8 0, ptr %h
   store ptr %h, ptr %c
+  %tp = getelementptr inbounds i8, ptr %c, i64 8
+  store i32 30000, ptr %tp
   ret ptr %c
+}
+
+define internal void @__net_client_set_timeout(ptr %c, i32 %ms) {
+  %tp = getelementptr inbounds i8, ptr %c, i64 8
+  store i32 %ms, ptr %tp
+  ret void
 }
 
 define internal void @__net_client_set_header(ptr %c, ptr %k, ptr %v) {
@@ -516,8 +785,445 @@ define internal void @__net_client_set_header(ptr %c, ptr %k, ptr %v) {
   ret void
 }
 
+define internal void @__net_client_bearer(ptr %c, ptr %tok) {
+  %b = call ptr @malloc(i64 1024)
+  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %b, i64 1024, ptr @.fmt_bearer, ptr %tok)
+  call void @__net_client_set_header(ptr %c, ptr @.str_auth_hdr, ptr %b)
+  call void @__net_client_set_header(ptr %c, ptr @.str_ct_hdr, ptr @.str_app_json)
+  call void @free(ptr %b)
+  ret void
+}
+
 define internal %__HttpResp @__net_client_req(ptr %c, ptr %method, ptr %url, ptr %body) {
   %hdrs = load ptr, ptr %c
-  %r = call %__HttpResp @__net_http_request(ptr %method, ptr %url, ptr %hdrs, ptr %body)
+  %tp = getelementptr inbounds i8, ptr %c, i64 8
+  %tms = load i32, ptr %tp
+  %r = call %__HttpResp @__net_http_request(ptr %method, ptr %url, ptr %hdrs, ptr %body, i32 %tms)
   ret %__HttpResp %r
+}
+
+define internal i32 @__net_udp_open(i32 %port) {
+entry:
+  %fd = call i32 @socket(i32 2, i32 2, i32 0)
+  %ok = icmp sge i32 %fd, 0
+  br i1 %ok, label %chk_bind, label %fail
+chk_bind:
+  %do_b = icmp sgt i32 %port, 0
+  br i1 %do_b, label %do_bind, label %ret_ok
+do_bind:
+  %sa = alloca [16 x i8]
+  call void @llvm.memset.p0.i64(ptr %sa, i8 0, i64 16, i1 false)
+  store i16 2, ptr %sa
+  %p16 = trunc i32 %port to i16
+  %hp = call i16 @htons(i16 %p16)
+  %sp = getelementptr inbounds i8, ptr %sa, i64 2
+  store i16 %hp, ptr %sp
+  %brc = call i32 @bind(i32 %fd, ptr %sa, i32 16)
+  %bok = icmp eq i32 %brc, 0
+  br i1 %bok, label %ret_ok, label %fail_close
+ret_ok:
+  ret i32 %fd
+fail_close:
+  call i32 @close(i32 %fd)
+  ret i32 -1
+fail:
+  ret i32 -1
+}
+
+define internal i64 @__net_udp_send(i32 %fd, ptr %ip, i32 %port, ptr %msg) {
+entry:
+  %sa = alloca [16 x i8]
+  call void @llvm.memset.p0.i64(ptr %sa, i8 0, i64 16, i1 false)
+  store i16 2, ptr %sa
+  %p16 = trunc i32 %port to i16
+  %hp = call i16 @htons(i16 %p16)
+  %sp = getelementptr inbounds i8, ptr %sa, i64 2
+  store i16 %hp, ptr %sp
+  %addr = call i32 @inet_addr(ptr %ip)
+  %ap = getelementptr inbounds i8, ptr %sa, i64 4
+  store i32 %addr, ptr %ap
+  %ln = call i64 @strlen(ptr %msg)
+  %sn = call i64 @sendto(i32 %fd, ptr %msg, i64 %ln, i32 0, ptr %sa, i32 16)
+  ret i64 %sn
+}
+
+define internal ptr @__net_udp_recv(i32 %fd, i64 %max_b) {
+  %tot = add i64 %max_b, 1
+  %buf = call ptr @malloc(i64 %tot)
+  %n = call i64 @recvfrom(i32 %fd, ptr %buf, i64 %max_b, i32 0, ptr null, ptr null)
+  %ok = icmp sgt i64 %n, 0
+  %rlen = select i1 %ok, i64 %n, i64 0
+  %ep = getelementptr inbounds i8, ptr %buf, i64 %rlen
+  store i8 0, ptr %ep
+  ret ptr %buf
+}
+
+define internal ptr @__json_skip_ws(ptr %p) {
+entry:
+  br label %lp
+lp:
+  %cur = phi ptr [ %p, %entry ], [ %nxt, %adv ]
+  %c = load i8, ptr %cur
+  %s1 = icmp eq i8 %c, 32
+  %s2 = icmp eq i8 %c, 9
+  %s3 = icmp eq i8 %c, 10
+  %s4 = icmp eq i8 %c, 13
+  %o1 = or i1 %s1, %s2
+  %o2 = or i1 %s3, %s4
+  %ws = or i1 %o1, %o2
+  br i1 %ws, label %adv, label %done
+adv:
+  %nxt = getelementptr inbounds i8, ptr %cur, i64 1
+  br label %lp
+done:
+  ret ptr %cur
+}
+
+define internal ptr @__json_skip_val(ptr %p) {
+entry:
+  %p0 = call ptr @__json_skip_ws(ptr %p)
+  %c0 = load i8, ptr %p0
+  %isq = icmp eq i8 %c0, 34
+  br i1 %isq, label %in_str, label %chk_comp
+in_str:
+  %sp0 = getelementptr inbounds i8, ptr %p0, i64 1
+  br label %slp
+slp:
+  %sc = phi ptr [ %sp0, %in_str ], [ %snxt, %s_adv ]
+  %ch = load i8, ptr %sc
+  %z = icmp eq i8 %ch, 0
+  br i1 %z, label %done_p, label %schk
+schk:
+  %isesc = icmp eq i8 %ch, 92
+  br i1 %isesc, label %s_esc, label %s_q
+s_esc:
+  %sn2 = getelementptr inbounds i8, ptr %sc, i64 2
+  br label %s_adv2
+s_q:
+  %isq2 = icmp eq i8 %ch, 34
+  br i1 %isq2, label %s_end, label %s_one
+s_one:
+  %sn1 = getelementptr inbounds i8, ptr %sc, i64 1
+  br label %s_adv2
+s_adv2:
+  %snxt = phi ptr [ %sn2, %s_esc ], [ %sn1, %s_one ]
+  br label %s_adv
+s_adv:
+  br label %slp
+s_end:
+  %after_q = getelementptr inbounds i8, ptr %sc, i64 1
+  ret ptr %after_q
+chk_comp:
+  %iso = icmp eq i8 %c0, 123
+  %isb = icmp eq i8 %c0, 91
+  %isc = or i1 %iso, %isb
+  br i1 %isc, label %comp_lp, label %prim_lp
+comp_lp:
+  %cp = phi ptr [ %p0, %chk_comp ], [ %cnxt, %c_adv ]
+  %dep = phi i32 [ 0, %chk_comp ], [ %ndep, %c_adv ]
+  %ins = phi i32 [ 0, %chk_comp ], [ %nins, %c_adv ]
+  %cc = load i8, ptr %cp
+  %cz = icmp eq i8 %cc, 0
+  br i1 %cz, label %done_p, label %c_step
+c_step:
+  %in_s = icmp eq i32 %ins, 1
+  br i1 %in_s, label %c_in_str, label %c_no_str
+c_in_str:
+  %ce = icmp eq i8 %cc, 92
+  br i1 %ce, label %c_esc, label %c_q
+c_esc:
+  %cp2 = getelementptr inbounds i8, ptr %cp, i64 2
+  br label %c_adv_set
+c_q:
+  %cq = icmp eq i8 %cc, 34
+  %nins_q = select i1 %cq, i32 0, i32 1
+  %cp1 = getelementptr inbounds i8, ptr %cp, i64 1
+  br label %c_adv_set
+c_no_str:
+  %cq2 = icmp eq i8 %cc, 34
+  br i1 %cq2, label %c_enter_str, label %c_braces
+c_enter_str:
+  %cp_es = getelementptr inbounds i8, ptr %cp, i64 1
+  br label %c_adv_set
+c_braces:
+  %bo = icmp eq i8 %cc, 123
+  %ba = icmp eq i8 %cc, 91
+  %open = or i1 %bo, %ba
+  %bc = icmp eq i8 %cc, 125
+  %bd = icmp eq i8 %cc, 93
+  %close = or i1 %bc, %bd
+  %d_inc = add i32 %dep, 1
+  %d_dec = sub i32 %dep, 1
+  %d1 = select i1 %open, i32 %d_inc, i32 %dep
+  %d2 = select i1 %close, i32 %d_dec, i32 %d1
+  %cp_b = getelementptr inbounds i8, ptr %cp, i64 1
+  %fin = icmp eq i32 %d2, 0
+  br i1 %fin, label %c_fin, label %c_adv_set
+c_fin:
+  ret ptr %cp_b
+c_adv_set:
+  %cnxt = phi ptr [ %cp2, %c_esc ], [ %cp1, %c_q ], [ %cp_es, %c_enter_str ], [ %cp_b, %c_braces ]
+  %ndep = phi i32 [ %dep, %c_esc ], [ %dep, %c_q ], [ %dep, %c_enter_str ], [ %d2, %c_braces ]
+  %nins = phi i32 [ 1, %c_esc ], [ %nins_q, %c_q ], [ 1, %c_enter_str ], [ 0, %c_braces ]
+  br label %c_adv
+c_adv:
+  br label %comp_lp
+prim_lp:
+  %pp = phi ptr [ %p0, %chk_comp ], [ %pnxt, %p_adv ]
+  %pc = load i8, ptr %pp
+  %pz = icmp eq i8 %pc, 0
+  %pcom = icmp eq i8 %pc, 44
+  %pbr = icmp eq i8 %pc, 125
+  %pba = icmp eq i8 %pc, 93
+  %p1 = or i1 %pz, %pcom
+  %p2 = or i1 %pbr, %pba
+  %pend = or i1 %p1, %p2
+  br i1 %pend, label %p_ret, label %p_adv
+p_adv:
+  %pnxt = getelementptr inbounds i8, ptr %pp, i64 1
+  br label %prim_lp
+p_ret:
+  ret ptr %pp
+done_p:
+  ret ptr %p0
+}
+
+define internal ptr @__json_find_key(ptr %obj, ptr %key, i64 %klen) {
+entry:
+  %p0 = call ptr @__json_skip_ws(ptr %obj)
+  %c0 = load i8, ptr %p0
+  %iso = icmp eq i8 %c0, 123
+  br i1 %iso, label %start, label %fail
+start:
+  %p1 = getelementptr inbounds i8, ptr %p0, i64 1
+  br label %lp
+lp:
+  %cur = phi ptr [ %p1, %start ], [ %after_val, %next_pair ]
+  %pw = call ptr @__json_skip_ws(ptr %cur)
+  %cw = load i8, ptr %pw
+  %isend = icmp eq i8 %cw, 125
+  %isz = icmp eq i8 %cw, 0
+  %stop = or i1 %isend, %isz
+  br i1 %stop, label %fail, label %chk_com
+chk_com:
+  %iscom = icmp eq i8 %cw, 44
+  br i1 %iscom, label %skip_com, label %expect_q
+skip_com:
+  %pc2 = getelementptr inbounds i8, ptr %pw, i64 1
+  %pw2 = call ptr @__json_skip_ws(ptr %pc2)
+  br label %expect_q
+expect_q:
+  %kq = phi ptr [ %pw, %chk_com ], [ %pw2, %skip_com ]
+  %ck = load i8, ptr %kq
+  %isq = icmp eq i8 %ck, 34
+  br i1 %isq, label %cmp_key, label %fail
+cmp_key:
+  %kstart = getelementptr inbounds i8, ptr %kq, i64 1
+  br label %klp
+klp:
+  %ki = phi i64 [ 0, %cmp_key ], [ %kni, %knext ]
+  %kp = getelementptr inbounds i8, ptr %kstart, i64 %ki
+  %kc = load i8, ptr %kp
+  %done_len = icmp eq i64 %ki, %klen
+  br i1 %done_len, label %chk_q_end, label %kcmp
+kcmp:
+  %ukp = getelementptr inbounds i8, ptr %key, i64 %ki
+  %ukc = load i8, ptr %ukp
+  %keq = icmp eq i8 %kc, %ukc
+  br i1 %keq, label %knext, label %key_miss
+knext:
+  %kni = add i64 %ki, 1
+  br label %klp
+chk_q_end:
+  %is_qe = icmp eq i8 %kc, 34
+  br i1 %is_qe, label %find_col_hit, label %key_miss
+key_miss:
+  %after_k = call ptr @__json_skip_val(ptr %kq)
+  %ac = call ptr @__json_skip_ws(ptr %after_k)
+  %col_c = load i8, ptr %ac
+  %is_c = icmp eq i8 %col_c, 58
+  br i1 %is_c, label %skip_v, label %fail
+skip_v:
+  %vs = getelementptr inbounds i8, ptr %ac, i64 1
+  %after_val = call ptr @__json_skip_val(ptr %vs)
+  br label %next_pair
+next_pair:
+  br label %lp
+find_col_hit:
+  %after_kq = getelementptr inbounds i8, ptr %kp, i64 1
+  %ac2 = call ptr @__json_skip_ws(ptr %after_kq)
+  %col2 = load i8, ptr %ac2
+  %is_c2 = icmp eq i8 %col2, 58
+  br i1 %is_c2, label %ret_val, label %fail
+ret_val:
+  %vs2 = getelementptr inbounds i8, ptr %ac2, i64 1
+  %vr = call ptr @__json_skip_ws(ptr %vs2)
+  ret ptr %vr
+fail:
+  ret ptr null
+}
+
+define internal ptr @__json_arr_idx(ptr %arr, i64 %idx) {
+entry:
+  %p0 = call ptr @__json_skip_ws(ptr %arr)
+  %c0 = load i8, ptr %p0
+  %isb = icmp eq i8 %c0, 91
+  br i1 %isb, label %start, label %fail
+start:
+  %p1 = getelementptr inbounds i8, ptr %p0, i64 1
+  br label %lp
+lp:
+  %cur = phi ptr [ %p1, %start ], [ %nxt_elem, %next ]
+  %ci = phi i64 [ 0, %start ], [ %ni, %next ]
+  %pw = call ptr @__json_skip_ws(ptr %cur)
+  %cw = load i8, ptr %pw
+  %isend = icmp eq i8 %cw, 93
+  %isz = icmp eq i8 %cw, 0
+  %stop = or i1 %isend, %isz
+  br i1 %stop, label %fail, label %chk_idx
+chk_idx:
+  %hit = icmp eq i64 %ci, %idx
+  br i1 %hit, label %found, label %skip
+found:
+  ret ptr %pw
+skip:
+  %av = call ptr @__json_skip_val(ptr %pw)
+  %aw = call ptr @__json_skip_ws(ptr %av)
+  %ac = load i8, ptr %aw
+  %iscom = icmp eq i8 %ac, 44
+  br i1 %iscom, label %adv_com, label %fail
+adv_com:
+  %nxt_elem = getelementptr inbounds i8, ptr %aw, i64 1
+  %ni = add i64 %ci, 1
+  br label %next
+next:
+  br label %lp
+fail:
+  ret ptr null
+}
+
+define internal ptr @__json_extract(ptr %val) {
+entry:
+  %isnull = icmp eq ptr %val, null
+  br i1 %isnull, label %empty, label %go
+go:
+  %p0 = call ptr @__json_skip_ws(ptr %val)
+  %c0 = load i8, ptr %p0
+  %isq = icmp eq i8 %c0, 34
+  br i1 %isq, label %do_str, label %do_raw
+do_str:
+  %end_q = call ptr @__json_skip_val(ptr %p0)
+  %p0i = ptrtoint ptr %p0 to i64
+  %eqi = ptrtoint ptr %end_q to i64
+  %rlen = sub i64 %eqi, %p0i
+  %tot = add i64 %rlen, 4
+  %out = call ptr @malloc(i64 %tot)
+  %sp = getelementptr inbounds i8, ptr %p0, i64 1
+  br label %slp
+slp:
+  %si = phi ptr [ %sp, %do_str ], [ %si_n, %s_adv ]
+  %di = phi i64 [ 0, %do_str ], [ %di_n, %s_adv ]
+  %sc = load i8, ptr %si
+  %sz = icmp eq i8 %sc, 0
+  %sq = icmp eq i8 %sc, 34
+  %send = or i1 %sz, %sq
+  br i1 %send, label %sdone, label %schk
+schk:
+  %se = icmp eq i8 %sc, 92
+  br i1 %se, label %sesc, label %snormal
+sesc:
+  %si1 = getelementptr inbounds i8, ptr %si, i64 1
+  %ec = load i8, ptr %si1
+  %isn = icmp eq i8 %ec, 110
+  %ist = icmp eq i8 %ec, 116
+  %isr = icmp eq i8 %ec, 114
+  %c1 = select i1 %isn, i8 10, i8 %ec
+  %c2 = select i1 %ist, i8 9, i8 %c1
+  %c3 = select i1 %isr, i8 13, i8 %c2
+  %dp1 = getelementptr inbounds i8, ptr %out, i64 %di
+  store i8 %c3, ptr %dp1
+  %si_e = getelementptr inbounds i8, ptr %si, i64 2
+  %di_e = add i64 %di, 1
+  br label %s_adv
+snormal:
+  %dp2 = getelementptr inbounds i8, ptr %out, i64 %di
+  store i8 %sc, ptr %dp2
+  %si_1 = getelementptr inbounds i8, ptr %si, i64 1
+  %di_1 = add i64 %di, 1
+  br label %s_adv
+s_adv:
+  %si_n = phi ptr [ %si_e, %sesc ], [ %si_1, %snormal ]
+  %di_n = phi i64 [ %di_e, %sesc ], [ %di_1, %snormal ]
+  br label %slp
+sdone:
+  %fep = getelementptr inbounds i8, ptr %out, i64 %di
+  store i8 0, ptr %fep
+  ret ptr %out
+do_raw:
+  %end_r = call ptr @__json_skip_val(ptr %p0)
+  %ri0 = ptrtoint ptr %p0 to i64
+  %ri1 = ptrtoint ptr %end_r to i64
+  %rl = sub i64 %ri1, %ri0
+  %rtot = add i64 %rl, 1
+  %rout = call ptr @malloc(i64 %rtot)
+  call ptr @memcpy(ptr %rout, ptr %p0, i64 %rl)
+  %rep = getelementptr inbounds i8, ptr %rout, i64 %rl
+  store i8 0, ptr %rep
+  ret ptr %rout
+empty:
+  ret ptr @.str_empty
+}
+
+define internal ptr @__json_get(ptr %json, ptr %path) {
+entry:
+  br label %seg_lp
+seg_lp:
+  %cur = phi ptr [ %json, %entry ], [ %nxt_cur, %seg_next ]
+  %pp = phi ptr [ %path, %entry ], [ %nxt_pp, %seg_next ]
+  %isnull = icmp eq ptr %cur, null
+  br i1 %isnull, label %empty_ret, label %chk_p
+chk_p:
+  %pc = load i8, ptr %pp
+  %pz = icmp eq i8 %pc, 0
+  br i1 %pz, label %done_extract, label %scan_seg
+scan_seg:
+  br label %len_lp
+len_lp:
+  %si = phi i64 [ 0, %scan_seg ], [ %sni, %len_adv ]
+  %sp = getelementptr inbounds i8, ptr %pp, i64 %si
+  %sc = load i8, ptr %sp
+  %sz = icmp eq i8 %sc, 0
+  %sdot = icmp eq i8 %sc, 46
+  %send = or i1 %sz, %sdot
+  br i1 %send, label %seg_ready, label %len_adv
+len_adv:
+  %sni = add i64 %si, 1
+  br label %len_lp
+seg_ready:
+  %is_num = icmp uge i8 %pc, 48
+  %is_num2 = icmp ule i8 %pc, 57
+  %digit = and i1 %is_num, %is_num2
+  br i1 %digit, label %do_idx, label %do_key
+do_idx:
+  %idx64 = call i32 @atoi(ptr %pp)
+  %idx_ext = sext i32 %idx64 to i64
+  %arr_res = call ptr @__json_arr_idx(ptr %cur, i64 %idx_ext)
+  br label %seg_adv
+do_key:
+  %key_res = call ptr @__json_find_key(ptr %cur, ptr %pp, i64 %si)
+  br label %seg_adv
+seg_adv:
+  %nxt_cur = phi ptr [ %arr_res, %do_idx ], [ %key_res, %do_key ]
+  %has_dot = icmp eq i8 %sc, 46
+  %adv_off = select i1 %has_dot, i64 1, i64 0
+  %tot_off = add i64 %si, %adv_off
+  %nxt_pp = getelementptr inbounds i8, ptr %pp, i64 %tot_off
+  br label %seg_next
+seg_next:
+  br label %seg_lp
+done_extract:
+  %res = call ptr @__json_extract(ptr %cur)
+  ret ptr %res
+empty_ret:
+  ret ptr @.str_empty
 }
