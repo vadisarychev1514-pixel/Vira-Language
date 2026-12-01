@@ -1358,6 +1358,72 @@ str gen_builtin(str fn) {
         str r = fresh_tmp(); emit("  %" + r + " = call ptr @__str_from_i64(i64 " + iv + ")")
         return "i8*:%" + r
     }
+    if (fn == "tcp_connect") {
+        str h = gen_expr(); expect(",")
+        str p = gen_expr(); expect(")")
+        str pv = cast_val(res_val(p), res_ty(p), "i32")
+        str r = fresh_tmp(); emit("  %" + r + " = call i32 @__net_tcp_connect(ptr " + res_val(h) + ", i32 " + pv + ")")
+        return "i32:%" + r
+    }
+    if (fn == "tcp_listen") {
+        str p = gen_expr(); expect(")")
+        str pv = cast_val(res_val(p), res_ty(p), "i32")
+        str r = fresh_tmp(); emit("  %" + r + " = call i32 @__net_tcp_listen(i32 " + pv + ")")
+        return "i32:%" + r
+    }
+    if (fn == "tcp_accept") {
+        str s = gen_expr(); expect(")")
+        str sv = cast_val(res_val(s), res_ty(s), "i32")
+        str r = fresh_tmp(); emit("  %" + r + " = call i32 @__net_tcp_accept(i32 " + sv + ")")
+        return "i32:%" + r
+    }
+    if (fn == "tcp_send") {
+        str fd = gen_expr(); expect(",")
+        str msg = gen_expr(); expect(")")
+        str fv = cast_val(res_val(fd), res_ty(fd), "i32")
+        str r = fresh_tmp(); emit("  %" + r + " = call i64 @__net_tcp_send(i32 " + fv + ", ptr " + res_val(msg) + ")")
+        return "i64:%" + r
+    }
+    if (fn == "tcp_recv") {
+        str fd = gen_expr(); expect(",")
+        str mb = gen_expr(); expect(")")
+        str fv = cast_val(res_val(fd), res_ty(fd), "i32")
+        str mv = cast_val(res_val(mb), res_ty(mb), "i64")
+        str r = fresh_tmp(); emit("  %" + r + " = call ptr @__net_tcp_recv(i32 " + fv + ", i64 " + mv + ")")
+        return "i8*:%" + r
+    }
+    if (fn == "tcp_close") {
+        str fd = gen_expr(); expect(")")
+        str fv = cast_val(res_val(fd), res_ty(fd), "i32")
+        emit("  call void @__net_tcp_close(i32 " + fv + ")")
+        return "i32:0"
+    }
+    if (fn == "http_get") {
+        str a1 = gen_expr()
+        if (accept(",") == 1) {
+            str p = gen_expr(); expect(",")
+            str pa = gen_expr(); expect(")")
+            str pv = cast_val(res_val(p), res_ty(p), "i32")
+            str r = fresh_tmp(); emit("  %" + r + " = call ptr @__net_http_get(ptr " + res_val(a1) + ", i32 " + pv + ", ptr " + res_val(pa) + ")")
+            return "i8*:%" + r
+        }
+        expect(")")
+        str r = fresh_tmp(); emit("  %" + r + " = call ptr @__net_http_get_url(ptr " + res_val(a1) + ")")
+        return "i8*:%" + r
+    }
+    if (fn == "http_post") {
+        str u = gen_expr(); expect(",")
+        str b = gen_expr(); expect(")")
+        str r = fresh_tmp(); emit("  %" + r + " = call ptr @__net_http_post_url(ptr " + res_val(u) + ", ptr " + res_val(b) + ")")
+        return "i8*:%" + r
+    }
+    if (fn == "http_reply") {
+        str fd = gen_expr(); expect(",")
+        str b = gen_expr(); expect(")")
+        str fv = cast_val(res_val(fd), res_ty(fd), "i32")
+        emit("  call void @__net_http_reply(i32 " + fv + ", ptr " + res_val(b) + ")")
+        return "i32:0"
+    }
     if (fn == "str_to_i") {
         str a = gen_expr(); expect(")")
         str r = fresh_tmp(); emit("  %" + r + " = call i32 @atoi(ptr " + res_val(a) + ")")
@@ -1958,7 +2024,7 @@ str gen_primary() {
         if (v == "null") { return "ptr:null" }
         if (v == "default") { return "i32:0" }
         if (pk_val(0) == "(") {
-            if (v == "__tostr" || v == "mall" || v == "reall" || v == "len" || v == "push" || v == "pop" || v == "str_sub" || v == "str_from_i64" || v == "str_split" || v == "str_join" || v == "str_trim" || v == "str_find" || v == "str_replace" || v == "str_to_upper" || v == "str_to_lower" || v == "file_read" || v == "file_write" || v == "sys_exec" || v == "remove_file" || v == "llvm_compile" || v == "print" || v == "typeof" || v == "get_fields" || v == "now_ms" || v == "clear" || v == "min" || v == "max" || v == "abs" || v == "sqrt" || v == "floor" || v == "ceil" || v == "round" || v == "fabs" || v == "sin" || v == "cos" || v == "tan" || v == "log" || v == "exp" || v == "pow" || v == "str_to_i" || v == "str_to_f" || v == "exit" || v == "rand" || v == "srand" || v == "time" || v == "sizeof" || v == "nameof" || v == "swap" || v == "read" || v == "sort" || v == "map_new" || v == "map_set" || v == "map_get" || v == "map_has" || v == "dict_new" || v == "dict_set" || v == "dict_get" || v == "dict_has" || v == "list_new" || v == "pq_new" || v == "pq_push" || v == "pq_pop" || v == "pq_top" || v == "pq_len") {
+            if (v == "__tostr" || v == "tcp_connect" || v == "tcp_listen" || v == "tcp_accept" || v == "tcp_send" || v == "tcp_recv" || v == "tcp_close" || v == "http_get" || v == "http_post" || v == "http_reply" || v == "mall" || v == "reall" || v == "len" || v == "push" || v == "pop" || v == "str_sub" || v == "str_from_i64" || v == "str_split" || v == "str_join" || v == "str_trim" || v == "str_find" || v == "str_replace" || v == "str_to_upper" || v == "str_to_lower" || v == "file_read" || v == "file_write" || v == "sys_exec" || v == "remove_file" || v == "llvm_compile" || v == "print" || v == "typeof" || v == "get_fields" || v == "now_ms" || v == "clear" || v == "min" || v == "max" || v == "abs" || v == "sqrt" || v == "floor" || v == "ceil" || v == "round" || v == "fabs" || v == "sin" || v == "cos" || v == "tan" || v == "log" || v == "exp" || v == "pow" || v == "str_to_i" || v == "str_to_f" || v == "exit" || v == "rand" || v == "srand" || v == "time" || v == "sizeof" || v == "nameof" || v == "swap" || v == "read" || v == "sort" || v == "map_new" || v == "map_set" || v == "map_get" || v == "map_has" || v == "dict_new" || v == "dict_set" || v == "dict_get" || v == "dict_has" || v == "list_new" || v == "pq_new" || v == "pq_push" || v == "pq_pop" || v == "pq_top" || v == "pq_len") {
                 return gen_builtin(v)
             }
             if (is_type_kw(v) == 1 && find_struct(v) < 0) {
@@ -5701,6 +5767,25 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     if (str_find(body, "@__dict_") >= 0 || str_find(body, "@__str_split") >= 0 || str_find(body, "@__str_join") >= 0 || str_find(body, "@__str_trim") >= 0 || str_find(body, "@__str_find") >= 0 || str_find(body, "@__str_replace") >= 0 || str_find(body, "@__str_to_") >= 0) {
         rt = rt + read_rt("sd_runtime.ll")
     }
+    if (str_find(body, "@__net_") >= 0) {
+        hdr = hdr + "declare i32 @socket(i32, i32, i32)\n"
+        hdr = hdr + "declare i32 @connect(i32, ptr, i32)\n"
+        hdr = hdr + "declare i32 @bind(i32, ptr, i32)\n"
+        hdr = hdr + "declare i32 @listen(i32, i32)\n"
+        hdr = hdr + "declare i32 @accept(i32, ptr, ptr)\n"
+        hdr = hdr + "declare i64 @send(i32, ptr, i64, i32)\n"
+        hdr = hdr + "declare i64 @recv(i32, ptr, i64, i32)\n"
+        hdr = hdr + "declare i32 @close(i32)\n"
+        hdr = hdr + "declare i32 @setsockopt(i32, i32, i32, ptr, i32)\n"
+        hdr = hdr + "declare i32 @getaddrinfo(ptr, ptr, ptr, ptr)\n"
+        hdr = hdr + "declare void @freeaddrinfo(ptr)\n"
+        hdr = hdr + "declare i16 @htons(i16)\n"
+        hdr = hdr + "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n"
+        hdr = hdr + "@.fmt_http_get = private unnamed_addr constant [49 x i8] c\"GET %s HTTP/1.1\\0D\\0AHost: %s\\0D\\0AConnection: close\\0D\\0A\\0D\\0A\\00\"\n"
+        hdr = hdr + "@.fmt_http_post = private unnamed_addr constant [100 x i8] c\"POST %s HTTP/1.1\\0D\\0AHost: %s\\0D\\0AContent-Length: %lld\\0D\\0AContent-Type: text/plain\\0D\\0AConnection: close\\0D\\0A\\0D\\0A%s\\00\"\n"
+        hdr = hdr + "@.fmt_http_reply = private unnamed_addr constant [103 x i8] c\"HTTP/1.1 200 OK\\0D\\0AContent-Length: %lld\\0D\\0AContent-Type: text/html; charset=utf-8\\0D\\0AConnection: close\\0D\\0A\\0D\\0A%s\\00\"\n"
+        rt = rt + read_rt("net_runtime.ll")
+    }
     str out = hdr + rt + body
 
     if (keep_ll == 1) {
@@ -5844,7 +5929,7 @@ i32 main(i32 argc, str* argv) {
     if (cmd == "words") {
         print("Ключевые слова: also, any, async, await, break, case, catch, class, clear, const, cont, cswitch, dict, do, dyn, elif, else, explicit, false, fix, for, global, heap, if, implicit, in, import, interface, implements, let, list, lock, mall, match, new, object, operator, out, params, print, private, protected, ptr, public, raw, read, readonly, reall, ref, return, scope, stack, static, str, string, struct, switch, this, threadlocal, throw, true, try, var, var_dyn_type, var_type, void, volatile, wait, weak, while, yield")
         print("Типы: void, i1, bool, i8, i16, i24, i32, i48, i64, i96, i128, bi, float, double, decimal, bdecimal, char, str, string, ptr, dyn, list, dict, object, any, Thread, var_type, var_dyn_type, var_int, var_dyn_int")
-        print("Встроенные: print, read, typeof, mall, reall, clear, len, push, pop, resize, min, max, abs, swap, sqrt, floor, ceil, round, fabs, sin, cos, tan, log, exp, pow, str_to_i, str_to_f, str_split, str_join, str_trim, str_find, str_replace, str_to_upper, str_to_lower, rand, srand, time, exit, sort, map_*, dict_*, list_new, pq_*, file_read, file_write, now_ms, sys_exec, remove_file, llvm_compile")
+        print("Встроенные: print, read, typeof, mall, reall, clear, len, push, pop, resize, min, max, abs, swap, sqrt, floor, ceil, round, fabs, sin, cos, tan, log, exp, pow, str_to_i, str_to_f, str_split, str_join, str_trim, str_find, str_replace, str_to_upper, str_to_lower, rand, srand, time, exit, sort, map_*, dict_*, list_new, pq_*, tcp_connect, tcp_listen, tcp_accept, tcp_send, tcp_recv, tcp_close, http_get, http_post, http_reply, file_read, file_write, now_ms, sys_exec, remove_file, llvm_compile")
         return 0
     }
     if (cmd == "test") {
