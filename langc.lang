@@ -691,18 +691,22 @@ void lex_append(str src) {
     while (len(tk_line) < len(tk_kind)) { push(tk_line, cur_lex_line) }
 }
 
-void lex_src(str src) {
+void lex_src_raw(str src) {
     while (len(tk_kind) > 0) { pop(tk_kind) }
     while (len(tk_val) > 0) { pop(tk_val) }
     while (len(tk_line) > 0) { pop(tk_line) }
-    while (len(imp_seen) > 0) { pop(imp_seen) }
     tk_pos = 0
-    src = preprocess(src)
     cur_lex_line = 1
     lex_append(src)
     push(tk_kind, 0)
     push(tk_val, "")
     push(tk_line, cur_lex_line)
+}
+
+void lex_src(str src) {
+    while (len(imp_seen) > 0) { pop(imp_seen) }
+    src = preprocess(src)
+    lex_src_raw(src)
 }
 
 i32 pk_kind(i32 k) {
@@ -1885,6 +1889,7 @@ str gen_builtin(str fn) {
         return "i32:%" + r
     }
     if (fn == "getchar") { expect(")"); str r = fresh_tmp(); emit("  %" + r + " = call i32 @getchar()"); return "i32:%" + r }
+    if (fn == "mkdir_one") { str se = gen_expr(); expect(")"); str r = fresh_tmp(); emit("  %" + r + " = call i32 @mkdir(ptr " + res_val(se) + ", i32 493)"); return "i32:%" + r }
     if (fn == "write_stdout") { str se = gen_expr(); expect(")"); emit("  call i32 (ptr, ...) @printf(ptr @.fmt_raw_s, ptr " + res_val(se) + ")"); return "i32:0" }
     if (fn == "stdout_flush") { expect(")"); emit("  call i32 @fflush(ptr null)"); return "i32:0" }
     if (fn == "dict_new") { expect(")"); str r = fresh_tmp(); emit("  %" + r + " = call ptr @__dict_new()"); return "ptr:%" + r }
@@ -2593,7 +2598,7 @@ str gen_primary() {
         if (v == "null") { return "ptr:null" }
         if (v == "default") { return "i32:0" }
         if (pk_val(0) == "(") {
-            if (v == "__tostr" || v == "getchar" || v == "write_stdout" || v == "stdout_flush" || v == "tcp_connect" || v == "tcp_listen" || v == "tcp_accept" || v == "tcp_send" || v == "tcp_recv" || v == "tcp_close" || v == "http_get" || v == "http_post" || v == "http_reply" || v == "http_reply_json" || v == "http_reply_status" || v == "http_method" || v == "http_path" || v == "http_body" || v == "json_get" || v == "mall" || v == "reall" || v == "len" || v == "push" || v == "pop" || v == "str_sub" || v == "str_from_i64" || v == "str_split" || v == "str_join" || v == "str_trim" || v == "str_find" || v == "str_replace" || v == "str_to_upper" || v == "str_to_lower" || v == "file_read" || v == "file_write" || v == "sys_exec" || v == "remove_file" || v == "llvm_compile" || v == "print" || v == "typeof" || v == "get_fields" || v == "now_ms" || v == "clear" || v == "min" || v == "max" || v == "abs" || v == "sqrt" || v == "floor" || v == "ceil" || v == "round" || v == "fabs" || v == "sin" || v == "cos" || v == "tan" || v == "log" || v == "exp" || v == "pow" || v == "str_to_i" || v == "str_to_f" || v == "exit" || v == "rand" || v == "srand" || v == "time" || v == "sizeof" || v == "nameof" || v == "swap" || v == "read" || v == "sort" || v == "map_new" || v == "map_set" || v == "map_get" || v == "map_has" || v == "dict_new" || v == "dict_set" || v == "dict_get" || v == "dict_has" || v == "list_new" || v == "pq_new" || v == "pq_push" || v == "pq_pop" || v == "pq_top" || v == "pq_len") {
+            if (v == "__tostr" || v == "getchar" || v == "mkdir_one" || v == "write_stdout" || v == "stdout_flush" || v == "tcp_connect" || v == "tcp_listen" || v == "tcp_accept" || v == "tcp_send" || v == "tcp_recv" || v == "tcp_close" || v == "http_get" || v == "http_post" || v == "http_reply" || v == "http_reply_json" || v == "http_reply_status" || v == "http_method" || v == "http_path" || v == "http_body" || v == "json_get" || v == "mall" || v == "reall" || v == "len" || v == "push" || v == "pop" || v == "str_sub" || v == "str_from_i64" || v == "str_split" || v == "str_join" || v == "str_trim" || v == "str_find" || v == "str_replace" || v == "str_to_upper" || v == "str_to_lower" || v == "file_read" || v == "file_write" || v == "sys_exec" || v == "remove_file" || v == "llvm_compile" || v == "print" || v == "typeof" || v == "get_fields" || v == "now_ms" || v == "clear" || v == "min" || v == "max" || v == "abs" || v == "sqrt" || v == "floor" || v == "ceil" || v == "round" || v == "fabs" || v == "sin" || v == "cos" || v == "tan" || v == "log" || v == "exp" || v == "pow" || v == "str_to_i" || v == "str_to_f" || v == "exit" || v == "rand" || v == "srand" || v == "time" || v == "sizeof" || v == "nameof" || v == "swap" || v == "read" || v == "sort" || v == "map_new" || v == "map_set" || v == "map_get" || v == "map_has" || v == "dict_new" || v == "dict_set" || v == "dict_get" || v == "dict_has" || v == "list_new" || v == "pq_new" || v == "pq_push" || v == "pq_pop" || v == "pq_top" || v == "pq_len") {
                 return gen_builtin(v)
             }
             if (is_type_kw(v) == 1 && find_struct(v) < 0) {
@@ -7051,14 +7056,51 @@ void load_proj_deps(str ptxt, str pdir) {
     }
 }
 
+module str_util {
+    pub str join_lines_fast(List<str> lines) {
+        i64 total = 0
+        i64 n = len(lines)
+        for i in 0..n {
+            total = total + len(lines[i]) + 1
+        }
+        i8* buf = mall(i8, total + 1)
+        i64 pos = 0
+        for i in 0..n {
+            str s = lines[i]
+            i64 sl = len(s)
+            i64 k = 0
+            while (k < sl) {
+                buf[pos] = s[k]
+                pos++
+                k++
+            }
+            buf[pos] = 10
+            pos++
+        }
+        buf[pos] = 0
+        return buf
+    }
+}
+
+module diagnostics {
+    pub Result<str, str> read_src(str path) {
+        str s = file_read(path)
+        if (len(s) == 0) {
+            return Err("Error: cannot read " + path)
+        }
+        return Ok(s)
+    }
+}
+
 i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit_obj, str out_override) {
     i64 t0 = now_ms()
     cur_src_dir = get_dir(path)
-    str src = file_read(path)
-    if (len(src) == 0) {
-        print("Error: cannot read", path)
+    var src_res = diagnostics.read_src(path)
+    if (src_res.is_err()) {
+        print(src_res.unwrap_err())
         return 1
     }
+    str src = src_res.unwrap()
     str base = get_base(path)
     str llpath = base + ".ll"
     str out_path = base
@@ -7083,7 +7125,7 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     }
     parse_errs = 0
     parse_depth = 0
-    lex_src(src)
+    lex_src_raw(prep_src)
     compile_prog()
     if (parse_errs > 0) {
         return 1
@@ -7111,6 +7153,7 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     hdr = hdr + "declare i64 @strlen(ptr)\n"
     hdr = hdr + "declare i32 @strcmp(ptr, ptr)\n"
     hdr = hdr + "declare i32 @system(ptr)\n"
+    hdr = hdr + "declare i32 @mkdir(ptr, i32)\n"
     hdr = hdr + "declare i32 @remove(ptr)\n"
     hdr = hdr + "declare i32 @lang_compile_ir(ptr, ptr, ptr, i32, i32, ptr)\n"
     hdr = hdr + "declare i64 @clock()\n"
@@ -7261,24 +7304,7 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     rt = rt + "define internal ptr @__dyn_typeof(%__Dyn %d) {\n  %tag = extractvalue %__Dyn %d, 0\n  %isf = icmp eq i8 %tag, 1\n  br i1 %isf, label %tf, label %cb\ntf:\n  ret ptr @.str_ty_flt\ncb:\n  %isb = icmp eq i8 %tag, 2\n  br i1 %isb, label %tb, label %cs\ntb:\n  ret ptr @.str_ty_bool\ncs:\n  %iss = icmp eq i8 %tag, 5\n  br i1 %iss, label %ts, label %cbi\nts:\n  ret ptr @.str_ty_str\ncbi:\n  %isbi = icmp eq i8 %tag, 4\n  br i1 %isbi, label %tbi, label %c8\ntbi:\n  ret ptr @.str_ty_bi\nc8:\n  %is8 = icmp eq i8 %tag, 10\n  br i1 %is8, label %t8, label %c16\nt8:\n  ret ptr @.str_ty_i8\nc16:\n  %is16 = icmp eq i8 %tag, 11\n  br i1 %is16, label %t16, label %c24\nt16:\n  ret ptr @.str_ty_i16\nc24:\n  %is24 = icmp eq i8 %tag, 13\n  br i1 %is24, label %t24, label %c32\nt24:\n  ret ptr @.str_ty_i24\nc32:\n  %is32 = icmp eq i8 %tag, 12\n  br i1 %is32, label %t32, label %c48\nt32:\n  ret ptr @.str_ty_i32\nc48:\n  %is48 = icmp eq i8 %tag, 14\n  br i1 %is48, label %t48, label %c96\nt48:\n  ret ptr @.str_ty_i48\nc96:\n  %is96 = icmp eq i8 %tag, 15\n  br i1 %is96, label %t96, label %ti\nt96:\n  ret ptr @.str_ty_i96\nti:\n  ret ptr @.str_ty_i64\n}\n"
     rt = rt + "define internal void @__dyn_print(%__Dyn %d) {\n  %tag = extractvalue %__Dyn %d, 0\n  %val = extractvalue %__Dyn %d, 1\n  %isf = icmp eq i8 %tag, 1\n  br i1 %isf, label %pf, label %cb\npf:\n  %v64 = trunc i128 %val to i64\n  %fv = bitcast i64 %v64 to double\n  call i32 (ptr, ...) @printf(ptr @.fmt_f, double %fv)\n  ret void\ncb:\n  %isb = icmp eq i8 %tag, 2\n  br i1 %isb, label %pb, label %cs\npb:\n  %iv32 = trunc i128 %val to i32\n  call i32 (ptr, ...) @printf(ptr @.str_dyn_b, i32 %iv32)\n  ret void\ncs:\n  %iss = icmp eq i8 %tag, 5\n  br i1 %iss, label %ps, label %cbi\nps:\n  %sp = inttoptr i128 %val to ptr\n  call i32 (ptr, ...) @printf(ptr @.fmt_s, ptr %sp)\n  ret void\ncbi:\n  %isbi = icmp eq i8 %tag, 4\n  br i1 %isbi, label %pbi, label %pi\npbi:\n  call void @__print_i128(i128 %val)\n  ret void\npi:\n  %i64v = trunc i128 %val to i64\n  call i32 (ptr, ...) @printf(ptr @.fmt_i, i64 %i64v)\n  ret void\n}\n\n"
 
-    dyn str[] chunks = []
-    str cur = ""
-    i32 li = 0
-    while (li < len(ir)) {
-        cur = cur + ir[li] + "\n"
-        if (li % 64 == 63) {
-            push(chunks, cur)
-            cur = ""
-        }
-        li++
-    }
-    if (len(cur) > 0) { push(chunks, cur) }
-    str body = ""
-    i32 ci = 0
-    while (ci < len(chunks)) {
-        body = body + chunks[ci]
-        ci++
-    }
+    str body = str_util.join_lines_fast(ir)
     i32 lmi = 0
     while (lmi < len(lam_ir)) {
         body = body + lam_ir[lmi] + "\n"
@@ -7374,7 +7400,7 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
         return 1
     }
     if (emit_obj == 0) {
-        sys_exec("mkdir -p " + cdir)
+        mkdir_one(cdir)
         file_write(cfile, chash)
     }
     i64 dt = now_ms() - t0
@@ -7851,7 +7877,7 @@ i32 main(i32 argc, str* argv) {
             arg_start = 2
         }
     }
-    i32 opt_lvl = 1
+    i32 opt_lvl = 0
     i32 keep_ll = 0
     i32 emit_obj = 0
     str target_triple = ""
