@@ -229,7 +229,12 @@ extern "C" int lang_compile_ir(const char *ir_text, const char *out_path,
   LLVMSetModuleDataLayout(mod, dl);
   LLVMDisposeTargetData(dl);
 
-  if (opt_level > 0) {
+  if (opt_level == 0) {
+    LLVMPassBuilderOptionsRef pb_opts = LLVMCreatePassBuilderOptions();
+    LLVMErrorRef pass_err = LLVMRunPasses(mod, "function(mem2reg)", tm, pb_opts);
+    LLVMDisposePassBuilderOptions(pb_opts);
+    if (pass_err) { LLVMDisposeErrorMessage(LLVMGetErrorMessage(pass_err)); }
+  } else {
     LLVMPassBuilderOptionsRef pb_opts = LLVMCreatePassBuilderOptions();
     LLVMErrorRef pass_err =
         LLVMRunPasses(mod, opt_level >= 2 ? "default<O3>" : "default<O2>", tm, pb_opts);
