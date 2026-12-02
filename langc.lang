@@ -5527,6 +5527,7 @@ void gen_stmt() {
         expect(")")
         emit(bd + ":")
         blk_term = 0
+        i32 bd_ir_idx = len(ir)
         push(brk_lbls, en)
         push(cnt_lbls, stp)
         push(loop_depths, cur_depth)
@@ -5534,8 +5535,43 @@ void gen_stmt() {
         pop(loop_depths)
         pop(brk_lbls)
         pop(cnt_lbls)
+        i32 can_arena_rst = 0
+        if (g_opt_lvl >= 2 && g_emit_obj == 0 && blk_term == 0) {
+            i32 has_str = 0
+            i32 has_esc = 0
+            i32 ii = bd_ir_idx
+            while (ii < len(ir)) {
+                str ln = ir[ii]
+                if (str_find(ln, "@__str_") >= 0) { has_str = 1 }
+                if (str_find(ln, "@__dynarr") >= 0 || str_find(ln, "@__dict") >= 0 || str_find(ln, "ret ") >= 0 || str_find(ln, "br label %" + en) >= 0 || str_find(ln, "br label %" + stp) >= 0) {
+                    has_esc = 1; break
+                }
+                if (str_find(ln, "store ptr ") >= 0 || str_find(ln, "store i8* ") >= 0) {
+                    i32 oi = 0
+                    while (oi < saved_n) {
+                        if (str_find(ln, ", ptr %" + var_regs[oi]) >= 0) { has_esc = 1; break }
+                        oi++
+                    }
+                    if (has_esc == 1) { break }
+                    if (str_find(ln, ", ptr @") >= 0) { has_esc = 1; break }
+                }
+                ii++
+            }
+            if (has_str == 1 && has_esc == 0) { can_arena_rst = 1 }
+        }
+        str ar_mk = ""
+        if (can_arena_rst == 1) {
+            ar_mk = fresh_tmp()
+            ir[bd_ir_idx] = "  %" + ar_mk + " = load ptr, ptr @__arena_ptr\n" + ir[bd_ir_idx]
+        }
         if (blk_term == 0) { emit("  br label %" + stp) }
         emit(stp + ":")
+        if (can_arena_rst == 1) {
+            str is_nn = fresh_tmp(); emit("  %" + is_nn + " = icmp ne ptr %" + ar_mk + ", null")
+            str cur_ap = fresh_tmp(); emit("  %" + cur_ap + " = load ptr, ptr @__arena_ptr")
+            str nxt_ap = fresh_tmp(); emit("  %" + nxt_ap + " = select i1 %" + is_nn + ", ptr %" + ar_mk + ", ptr %" + cur_ap)
+            emit("  store ptr %" + nxt_ap + ", ptr @__arena_ptr")
+        }
         blk_term = 0
         i32 after_pos = tk_pos
         tk_pos = step_pos
@@ -7234,11 +7270,11 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     hdr = hdr + "declare i32 @getchar()\n"
     hdr = hdr + "declare i32 @fflush(ptr)\n"
     hdr = hdr + "declare i32 @snprintf(ptr, i64, ptr, ...)\n"
-    hdr = hdr + "declare ptr @malloc(i64)\n"
-    hdr = hdr + "declare ptr @realloc(ptr, i64)\n"
-    hdr = hdr + "declare void @free(ptr)\n"
-    hdr = hdr + "declare ptr @memcpy(ptr, ptr, i64)\n"
-    hdr = hdr + "declare i64 @strlen(ptr)\n"
+    hdr = hdr + "declare noalias ptr @malloc(i64) nounwind\n"
+    hdr = hdr + "declare ptr @realloc(ptr, i64) nounwind\n"
+    hdr = hdr + "declare void @free(ptr) nounwind\n"
+    hdr = hdr + "declare ptr @memcpy(ptr, ptr, i64) nounwind\n"
+    hdr = hdr + "declare i64 @strlen(ptr) readonly nounwind\n"
     hdr = hdr + "declare i32 @strcmp(ptr, ptr)\n"
     hdr = hdr + "declare i32 @system(ptr)\n"
     hdr = hdr + "declare i32 @mkdir(ptr, i32)\n"
@@ -7360,11 +7396,11 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
     i32 need_dyn = 0
     if (str_find(body, "@__dyn_") >= 0) { need_dyn = 1 }
     i32 need_arena = 0
-    if (need_dyn == 1 || str_find(body, "@__str_concat") >= 0 || str_find(body, "@__str_sub") >= 0 || str_find(body, "@__str_from_i64") >= 0 || str_find(body, "@__str_from_f64") >= 0) {
+    if (need_dyn == 1 || str_find(body, "@__arena_ptr") >= 0 || str_find(body, "@__str_concat") >= 0 || str_find(body, "@__str_sub") >= 0 || str_find(body, "@__str_from_i64") >= 0 || str_find(body, "@__str_from_f64") >= 0) {
         need_arena = 1
         hdr = hdr + "@__arena_ptr = internal global ptr null\n"
         hdr = hdr + "@__arena_end = internal global ptr null\n"
-        rt = rt + "define internal ptr @__arena_alloc(i64 %sz) alwaysinline {\nentry:\n  %big = icmp ugt i64 %sz, 65536\n  br i1 %big, label %huge, label %chk\nhuge:\n  %hm = call ptr @malloc(i64 %sz)\n  ret ptr %hm\nchk:\n  %aln = add i64 %sz, 7\n  %as = and i64 %aln, -8\n  %p = load ptr, ptr @__arena_ptr\n  %e = load ptr, ptr @__arena_end\n  %pi = ptrtoint ptr %p to i64\n  %ei = ptrtoint ptr %e to i64\n  %ni = add i64 %pi, %as\n  %ok = icmp ule i64 %ni, %ei\n  %nn = icmp ne i64 %pi, 0\n  %both = and i1 %ok, %nn\n  br i1 %both, label %fast, label %slow\nfast:\n  %np = inttoptr i64 %ni to ptr\n  store ptr %np, ptr @__arena_ptr\n  ret ptr %p\nslow:\n  %blk = call ptr @malloc(i64 1048576)\n  %bi = ptrtoint ptr %blk to i64\n  %bend = add i64 %bi, 1048576\n  %ep = inttoptr i64 %bend to ptr\n  store ptr %ep, ptr @__arena_end\n  %n2 = add i64 %bi, %as\n  %np2 = inttoptr i64 %n2 to ptr\n  store ptr %np2, ptr @__arena_ptr\n  ret ptr %blk\n}\n"
+        rt = rt + "define internal noalias ptr @__arena_alloc(i64 %sz) alwaysinline nounwind {\nentry:\n  %big = icmp ugt i64 %sz, 65536\n  br i1 %big, label %huge, label %chk\nhuge:\n  %hm = call ptr @malloc(i64 %sz)\n  ret ptr %hm\nchk:\n  %aln = add i64 %sz, 7\n  %as = and i64 %aln, -8\n  %p = load ptr, ptr @__arena_ptr\n  %e = load ptr, ptr @__arena_end\n  %pi = ptrtoint ptr %p to i64\n  %ei = ptrtoint ptr %e to i64\n  %ni = add i64 %pi, %as\n  %ok = icmp ule i64 %ni, %ei\n  %nn = icmp ne i64 %pi, 0\n  %both = and i1 %ok, %nn\n  br i1 %both, label %fast, label %slow\nfast:\n  %np = inttoptr i64 %ni to ptr\n  store ptr %np, ptr @__arena_ptr\n  ret ptr %p\nslow:\n  %blk = call ptr @malloc(i64 1048576)\n  %bi = ptrtoint ptr %blk to i64\n  %bend = add i64 %bi, 1048576\n  %ep = inttoptr i64 %bend to ptr\n  store ptr %ep, ptr @__arena_end\n  %n2 = add i64 %bi, %as\n  %np2 = inttoptr i64 %n2 to ptr\n  store ptr %np2, ptr @__arena_ptr\n  ret ptr %blk\n}\n"
     }
     if (str_find(body, "@__dynarr_") >= 0) {
         rt = rt + "define internal ptr @__dynarr_new(i64 %esz, i64 %cap) {\n"
