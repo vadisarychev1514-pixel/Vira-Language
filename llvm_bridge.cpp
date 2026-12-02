@@ -216,8 +216,20 @@ extern "C" int lang_compile_ir(const char *ir_text, const char *out_path,
 
   LLVMCodeGenOptLevel cg_opt =
       opt_level > 0 ? LLVMCodeGenLevelAggressive : LLVMCodeGenLevelNone;
+  const char *cpu_name = "generic";
+  const char *cpu_feats = "";
+  char *host_cpu = nullptr;
+  char *host_feats = nullptr;
+  if (opt_level >= 2 && (!target_triple || !target_triple[0])) {
+    host_cpu = LLVMGetHostCPUName();
+    host_feats = LLVMGetHostCPUFeatures();
+    if (host_cpu && host_cpu[0]) cpu_name = host_cpu;
+    if (host_feats) cpu_feats = host_feats;
+  }
   LLVMTargetMachineRef tm = LLVMCreateTargetMachine(
-      target, triple.c_str(), "generic", "", cg_opt, LLVMRelocPIC, LLVMCodeModelDefault);
+      target, triple.c_str(), cpu_name, cpu_feats, cg_opt, LLVMRelocPIC, LLVMCodeModelDefault);
+  if (host_cpu) LLVMDisposeMessage(host_cpu);
+  if (host_feats) LLVMDisposeMessage(host_feats);
   if (!tm) {
     std::fprintf(stderr, "LLVMCreateTargetMachine failed\n");
     LLVMDisposeModule(mod);

@@ -237,6 +237,9 @@ global dyn i32[] loop_depths = []
 global i32 blk_term = 0
 global i32 cur_depth = 0
 global i32 try_depth = 0
+global i32 g_opt_lvl = 0
+global i32 g_emit_obj = 0
+global dyn str[] memo_fns = []
 global str g_argv0 = ""
 
 str fresh_tmp() {
@@ -3760,6 +3763,7 @@ str gen_mul() {
             str mop = "fmul"
             if (op == "/") { mop = "fdiv" }
             if (op == "%") { mop = "frem" }
+            if (g_opt_lvl >= 2 && op != "%") { mop = mop + " fast" }
             str res = fresh_tmp(); emit("  %" + res + " = " + mop + " double " + av + ", " + bv)
             e = "double:%" + res
             cont
@@ -3829,6 +3833,7 @@ str gen_add() {
             str av = cast_val(res_val(e), lt, t); str bv = cast_val(res_val(r), rt, t)
             str mop = "fadd"
             if (op == "-") { mop = "fsub" }
+            if (g_opt_lvl >= 2) { mop = mop + " fast" }
             str res = fresh_tmp(); emit("  %" + res + " = " + mop + " double " + av + ", " + bv)
             e = "double:%" + res
         } else {
@@ -6830,6 +6835,7 @@ void compile_prog() {
                 if (accept(",") == 0) { break }
             }
             expect(")")
+            i32 fn_ir_pos = len(ir)
             if (is_async == 1) {
                 emit("define dso_local i64 @__async_body_" + fname + "(" + plist + ") {")
                 cur_ret_ty = "i64"
@@ -6911,6 +6917,52 @@ void compile_prog() {
             }
             yield_reg = ""
             emit("}")
+            if (g_opt_lvl >= 2 && g_emit_obj == 0 && is_async == 0 && fn_ir_pos < len(ir) && fname != "main") {
+                if (len(p_nms) == 1 && (rty == "i64" || rty == "i32")) {
+                    if (p_tys[0] == rty) {
+                        i32 scalls = 0
+                        i32 is_pure = 1
+                        i32 iri = fn_ir_pos + 1
+                        str self_pat = "@" + fname + "("
+                        while (iri < len(ir)) {
+                            str iln = ir[iri]
+                            if (str_find(iln, self_pat) >= 0) { scalls++ }
+                            elif (str_find(iln, "call ") >= 0 || str_find(iln, "@") >= 0) { is_pure = 0; break }
+                            iri++
+                        }
+                        if (is_pure == 1 && scalls >= 2) {
+                            ir[fn_ir_pos] = "define internal " + rty + " @__orig_" + fname + "(" + plist + ") nounwind {"
+                            push(memo_fns, rty + ":" + fname)
+                            emit("define internal " + rty + " @" + fname + "(" + rty + " %arg) alwaysinline nounwind {")
+                            emit("entry:")
+                            if (rty == "i32") { emit("  %a64 = sext i32 %arg to i64") } else { emit("  %a64 = add i64 %arg, 0") }
+                            emit("  %idx = and i64 %a64, 255")
+                            emit("  %op = getelementptr inbounds [256 x i8], ptr @__mo_" + fname + ", i64 0, i64 %idx")
+                            emit("  %ok = load i8, ptr %op")
+                            emit("  %h1 = icmp eq i8 %ok, 1")
+                            emit("  br i1 %h1, label %chk, label %miss")
+                            emit("chk:")
+                            emit("  %kp = getelementptr inbounds [256 x " + rty + "], ptr @__mk_" + fname + ", i64 0, i64 %idx")
+                            emit("  %kv = load " + rty + ", ptr %kp")
+                            emit("  %eq = icmp eq " + rty + " %kv, %arg")
+                            emit("  br i1 %eq, label %hit, label %miss")
+                            emit("hit:")
+                            emit("  %vp = getelementptr inbounds [256 x " + rty + "], ptr @__mv_" + fname + ", i64 0, i64 %idx")
+                            emit("  %hv = load " + rty + ", ptr %vp")
+                            emit("  ret " + rty + " %hv")
+                            emit("miss:")
+                            emit("  %rv = call " + rty + " @__orig_" + fname + "(" + rty + " %arg)")
+                            emit("  %kp2 = getelementptr inbounds [256 x " + rty + "], ptr @__mk_" + fname + ", i64 0, i64 %idx")
+                            emit("  store " + rty + " %arg, ptr %kp2")
+                            emit("  %vp2 = getelementptr inbounds [256 x " + rty + "], ptr @__mv_" + fname + ", i64 0, i64 %idx")
+                            emit("  store " + rty + " %rv, ptr %vp2")
+                            emit("  store i8 1, ptr %op")
+                            emit("  ret " + rty + " %rv")
+                            emit("}")
+                        }
+                    }
+                }
+            }
             if (is_async == 1) {
                 str box_ty = "{ i64, i64"
                 i32 bi = 0
@@ -7127,6 +7179,8 @@ module diagnostics {
 
 i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit_obj, str out_override) {
     i64 t0 = now_ms()
+    g_opt_lvl = opt_lvl
+    g_emit_obj = emit_obj
     cur_src_dir = get_dir(path)
     var src_res = diagnostics.read_src(path)
     if (src_res.is_err()) {
@@ -7156,6 +7210,7 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
             return 0
         }
     }
+    while (len(memo_fns) > 0) { pop(memo_fns) }
     parse_errs = 0
     parse_depth = 0
     lex_src_raw(prep_src)
@@ -7276,6 +7331,16 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
         hdr = hdr + "@.str" + str_from_i64(si) + " = private unnamed_addr constant [" + str_from_i64(slen) + " x i8] c\"" + esc + "\\00\"\n"
         si++
     }
+    i32 mfi = 0
+    while (mfi < len(memo_fns)) {
+        str mf = memo_fns[mfi]
+        str mty = res_ty(mf)
+        str mnm = res_val(mf)
+        hdr = hdr + "@__mk_" + mnm + " = internal global [256 x " + mty + "] zeroinitializer\n"
+        hdr = hdr + "@__mv_" + mnm + " = internal global [256 x " + mty + "] zeroinitializer\n"
+        hdr = hdr + "@__mo_" + mnm + " = internal global [256 x i8] zeroinitializer\n"
+        mfi++
+    }
 
     str body = str_util.join_lines_fast(ir)
     if (len(lam_ir) > 0) {
@@ -7286,10 +7351,21 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
         body = body + str_util.join_lines_fast(gen_ir)
         while (len(gen_ir) > 0) { pop(gen_ir) }
     }
+    if (g_opt_lvl >= 2 && g_emit_obj == 0) {
+        body = str_replace(body, "define dso_local ", "define internal ")
+        body = str_replace(body, "define internal i32 @main(", "define dso_local i32 @main(")
+    }
 
     str rt = ""
     i32 need_dyn = 0
     if (str_find(body, "@__dyn_") >= 0) { need_dyn = 1 }
+    i32 need_arena = 0
+    if (need_dyn == 1 || str_find(body, "@__str_concat") >= 0 || str_find(body, "@__str_sub") >= 0 || str_find(body, "@__str_from_i64") >= 0 || str_find(body, "@__str_from_f64") >= 0) {
+        need_arena = 1
+        hdr = hdr + "@__arena_ptr = internal global ptr null\n"
+        hdr = hdr + "@__arena_end = internal global ptr null\n"
+        rt = rt + "define internal ptr @__arena_alloc(i64 %sz) alwaysinline {\nentry:\n  %big = icmp ugt i64 %sz, 65536\n  br i1 %big, label %huge, label %chk\nhuge:\n  %hm = call ptr @malloc(i64 %sz)\n  ret ptr %hm\nchk:\n  %aln = add i64 %sz, 7\n  %as = and i64 %aln, -8\n  %p = load ptr, ptr @__arena_ptr\n  %e = load ptr, ptr @__arena_end\n  %pi = ptrtoint ptr %p to i64\n  %ei = ptrtoint ptr %e to i64\n  %ni = add i64 %pi, %as\n  %ok = icmp ule i64 %ni, %ei\n  %nn = icmp ne i64 %pi, 0\n  %both = and i1 %ok, %nn\n  br i1 %both, label %fast, label %slow\nfast:\n  %np = inttoptr i64 %ni to ptr\n  store ptr %np, ptr @__arena_ptr\n  ret ptr %p\nslow:\n  %blk = call ptr @malloc(i64 1048576)\n  %bi = ptrtoint ptr %blk to i64\n  %bend = add i64 %bi, 1048576\n  %ep = inttoptr i64 %bend to ptr\n  store ptr %ep, ptr @__arena_end\n  %n2 = add i64 %bi, %as\n  %np2 = inttoptr i64 %n2 to ptr\n  store ptr %np2, ptr @__arena_ptr\n  ret ptr %blk\n}\n"
+    }
     if (str_find(body, "@__dynarr_") >= 0) {
         rt = rt + "define internal ptr @__dynarr_new(i64 %esz, i64 %cap) {\n"
         rt = rt + "  %h = call ptr @malloc(i64 32)\n  %b = mul i64 %cap, %esz\n  %d = call ptr @malloc(i64 %b)\n"
@@ -7306,16 +7382,16 @@ i32 compile_file(str path, i32 opt_lvl, i32 keep_ll, str target_triple, i32 emit
         rt = rt + "  %nd = call ptr @realloc(ptr %old, i64 %nb)\n  store ptr %nd, ptr %p0\n  store i64 %nc, ptr %p2\n  br label %ok\nok:\n  ret void\n}\n"
     }
     if (str_find(body, "@__str_concat") >= 0) {
-        rt = rt + "define internal ptr @__str_concat(ptr %a, ptr %b) {\n  %la = call i64 @strlen(ptr %a)\n  %lb = call i64 @strlen(ptr %b)\n  %s = add i64 %la, %lb\n  %t = add i64 %s, 1\n  %buf = call ptr @malloc(i64 %t)\n  call ptr @memcpy(ptr %buf, ptr %a, i64 %la)\n  %d2 = getelementptr inbounds i8, ptr %buf, i64 %la\n  %lb1 = add i64 %lb, 1\n  call ptr @memcpy(ptr %d2, ptr %b, i64 %lb1)\n  ret ptr %buf\n}\n"
+        rt = rt + "define internal ptr @__str_concat(ptr %a, ptr %b) {\n  %la = call i64 @strlen(ptr %a)\n  %lb = call i64 @strlen(ptr %b)\n  %s = add i64 %la, %lb\n  %t = add i64 %s, 1\n  %buf = call ptr @__arena_alloc(i64 %t)\n  call ptr @memcpy(ptr %buf, ptr %a, i64 %la)\n  %d2 = getelementptr inbounds i8, ptr %buf, i64 %la\n  %lb1 = add i64 %lb, 1\n  call ptr @memcpy(ptr %d2, ptr %b, i64 %lb1)\n  ret ptr %buf\n}\n"
     }
     if (str_find(body, "@__str_sub") >= 0) {
-        rt = rt + "define internal ptr @__str_sub(ptr %s, i64 %l, i64 %r) {\n  %ln = sub i64 %r, %l\n  %pos = icmp sgt i64 %ln, 0\n  %rl = select i1 %pos, i64 %ln, i64 0\n  %tot = add i64 %rl, 1\n  %buf = call ptr @malloc(i64 %tot)\n  %src = getelementptr inbounds i8, ptr %s, i64 %l\n  call ptr @memcpy(ptr %buf, ptr %src, i64 %rl)\n  %ep = getelementptr inbounds i8, ptr %buf, i64 %rl\n  store i8 0, ptr %ep\n  ret ptr %buf\n}\n"
+        rt = rt + "define internal ptr @__str_sub(ptr %s, i64 %l, i64 %r) {\n  %ln = sub i64 %r, %l\n  %pos = icmp sgt i64 %ln, 0\n  %rl = select i1 %pos, i64 %ln, i64 0\n  %tot = add i64 %rl, 1\n  %buf = call ptr @__arena_alloc(i64 %tot)\n  %src = getelementptr inbounds i8, ptr %s, i64 %l\n  call ptr @memcpy(ptr %buf, ptr %src, i64 %rl)\n  %ep = getelementptr inbounds i8, ptr %buf, i64 %rl\n  store i8 0, ptr %ep\n  ret ptr %buf\n}\n"
     }
     if (need_dyn == 1 || str_find(body, "@__str_from_i64") >= 0) {
-        rt = rt + "define internal ptr @__str_from_i64(i64 %n) {\n  %buf = call ptr @malloc(i64 32)\n  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 32, ptr @.sc_lld, i64 %n)\n  ret ptr %buf\n}\n"
+        rt = rt + "define internal ptr @__str_from_i64(i64 %n) {\n  %buf = call ptr @__arena_alloc(i64 32)\n  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 32, ptr @.sc_lld, i64 %n)\n  ret ptr %buf\n}\n"
     }
     if (need_dyn == 1 || str_find(body, "@__str_from_f64") >= 0) {
-        rt = rt + "define internal ptr @__str_from_f64(double %v) {\n  %buf = call ptr @malloc(i64 48)\n  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 48, ptr @.fmt_g, double %v)\n  ret ptr %buf\n}\n"
+        rt = rt + "define internal ptr @__str_from_f64(double %v) {\n  %buf = call ptr @__arena_alloc(i64 48)\n  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 48, ptr @.fmt_g, double %v)\n  ret ptr %buf\n}\n"
     }
     if (str_find(body, "@__file_read") >= 0) {
         rt = rt + "define internal ptr @__file_read(ptr %path) {\n  %f = call ptr @fopen(ptr %path, ptr @.fr_rb)\n  %nu = icmp eq ptr %f, null\n  br i1 %nu, label %fail, label %ok\nfail:\n  ret ptr @.str_empty\nok:\n  call i32 @fseek(ptr %f, i64 0, i32 2)\n  %sz = call i64 @ftell(ptr %f)\n  call i32 @fseek(ptr %f, i64 0, i32 0)\n  %sz1 = add i64 %sz, 1\n  %buf = call ptr @malloc(i64 %sz1)\n  call i64 @fread(ptr %buf, i64 1, i64 %sz, ptr %f)\n  %ep = getelementptr inbounds i8, ptr %buf, i64 %sz\n  store i8 0, ptr %ep\n  call i32 @fclose(ptr %f)\n  ret ptr %buf\n}\n"
@@ -7804,7 +7880,8 @@ i32 main(i32 argc, str* argv) {
         if (argc < 3) { return 1 }
         str src = file_read(argv[2])
         if (len(src) == 0) { print("Cannot read:", argv[2]); return 1 }
-        parse_errs = 0
+        while (len(memo_fns) > 0) { pop(memo_fns) }
+    parse_errs = 0
         lex_src(src)
         compile_prog()
         if (parse_errs > 0) { return 1 }
