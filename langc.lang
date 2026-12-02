@@ -6953,6 +6953,7 @@ void compile_prog() {
             }
             yield_reg = ""
             emit("}")
+            i32 did_memo = 0
             if (g_opt_lvl >= 2 && g_emit_obj == 0 && is_async == 0 && fn_ir_pos < len(ir) && fname != "main") {
                 if (len(p_nms) == 1 && (rty == "i64" || rty == "i32")) {
                     if (p_tys[0] == rty) {
@@ -6967,6 +6968,7 @@ void compile_prog() {
                             iri++
                         }
                         if (is_pure == 1 && scalls >= 2) {
+                            did_memo = 1
                             ir[fn_ir_pos] = "define internal " + rty + " @__orig_" + fname + "(" + plist + ") nounwind {"
                             push(memo_fns, rty + ":" + fname)
                             emit("define internal " + rty + " @" + fname + "(" + rty + " %arg) alwaysinline nounwind {")
@@ -6996,6 +6998,31 @@ void compile_prog() {
                             emit("  ret " + rty + " %rv")
                             emit("}")
                         }
+                    }
+                }
+            }
+            if (did_memo == 0 && g_opt_lvl >= 2 && g_emit_obj == 0 && is_async == 0 && fn_ir_pos < len(ir) && fname != "main") {
+                i32 scalls2 = 0
+                i32 iri2 = fn_ir_pos + 1
+                str self_pat2 = "@" + fname + "("
+                while (iri2 < len(ir)) {
+                    if (str_find(ir[iri2], self_pat2) >= 0) { scalls2++ }
+                    iri2++
+                }
+                if (scalls2 >= 2) {
+                    i32 fn_end = len(ir)
+                    str r1_hdr = "define internal " + rty + " @__r1_" + fname + "(" + plist + ") alwaysinline nounwind {"
+                    str r2_hdr = "define internal " + rty + " @__r2_" + fname + "(" + plist + ") alwaysinline nounwind {"
+                    emit(r1_hdr)
+                    i32 ci = fn_ir_pos + 1
+                    while (ci < fn_end) { emit(ir[ci]); ci++ }
+                    emit(r2_hdr)
+                    ci = fn_ir_pos + 1
+                    while (ci < fn_end) { emit(str_replace(ir[ci], self_pat2, "@__r1_" + fname + "(")); ci++ }
+                    ci = fn_ir_pos + 1
+                    while (ci < fn_end) {
+                        ir[ci] = str_replace(ir[ci], self_pat2, "@__r2_" + fname + "(")
+                        ci++
                     }
                 }
             }
