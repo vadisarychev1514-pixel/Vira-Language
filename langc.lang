@@ -410,7 +410,7 @@ str resolve_import_src(str inc_p) {
 }
 
 str preprocess(str src) {
-    if (str_find(src, "#define") < 0 && str_find(src, "#include") < 0 && str_find(src, "#if") < 0 && str_find(src, "import \"") < 0) {
+    if (str_find(src, "#define") < 0 && str_find(src, "#include") < 0 && str_find(src, "#if") < 0 && str_find(src, "import ") < 0) {
         return src
     }
     dyn str[] lines = str_split(src, "\n")
@@ -465,6 +465,29 @@ str preprocess(str src) {
                             push(out, preprocess(inc_src))
                         }
                     }
+                }
+            }
+        } elif (active == 1 && len(tr) > 7 && str_sub(tr, 0, 7) == "import " && str_find(tr, "\"") < 0) {
+            str mod_nm = str_trim(str_sub(tr, 7, len(tr)))
+            if (len(mod_nm) > 0 && mod_nm[len(mod_nm) - 1] == 59) {
+                mod_nm = str_trim(str_sub(mod_nm, 0, len(mod_nm) - 1))
+            }
+            if (mod_nm == "slow" || mod_nm == "future" || mod_nm == "__future__" || mod_nm == "gc" || mod_nm == "hyprland" || mod_nm == "pep8") {
+                push(out, ln)
+            } else {
+                str inc_p = "std/" + mod_nm + ".va"
+                str inc_src = resolve_import_src(inc_p)
+                if (len(inc_src) == 0) {
+                    inc_p = mod_nm + ".va"
+                    inc_src = resolve_import_src(inc_p)
+                }
+                if (len(inc_src) > 0) {
+                    if (is_in_list(imp_seen, inc_p) == 0) {
+                        push(imp_seen, inc_p)
+                        push(out, preprocess(inc_src))
+                    }
+                } else {
+                    push(out, ln)
                 }
             }
         } elif (active == 1) {
