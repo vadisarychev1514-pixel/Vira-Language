@@ -5839,6 +5839,16 @@ i32 is_fn_def() {
         if (is_type_kw(pk_val(0)) == 0 && find_struct(pk_val(0)) < 0) { tk_pos = sv0; return 0 }
     } else {
         if (is_type_kw(pk_val(1)) == 0) { tk_pos = sv0; return 0 }
+        i32 ti = 1
+        i32 td = 1
+        while (td > 0 && pk_kind(ti) != 0) {
+            str tv = pk_val(ti)
+            if (tv == "(") { td++ }
+            elif (tv == ")") { td-- }
+            elif (tv == ";" || tv == "=") { tk_pos = sv0; return 0 }
+            ti++
+        }
+        if (pk_kind(ti) != 3 || pk_val(ti + 1) != "(") { tk_pos = sv0; return 0 }
     }
     i32 sv = tk_pos
     dyn str[] dummy = []
