@@ -80,7 +80,41 @@ std::string find_gcc_lib_dir(bool is_aarch64) {
 bool link_elf(const std::string &obj_path, const std::string &out_path,
               const std::string &triple, const char *extra_libs) {
   bool is_aarch64 = (triple.rfind("aarch64", 0) == 0 || triple.rfind("arm64", 0) == 0);
-  std::string gcc_dir = find_gcc_lib_dir(is_aarch64);
+  static std::string cached_triple;
+  static std::string cached_gcc;
+  static std::string cached_crt1, cached_crti, cached_crtbegin, cached_crtend, cached_crtn;
+  static std::vector<std::string> cached_ldirs;
+  if (cached_triple != triple) {
+    cached_triple = triple;
+    cached_gcc = find_gcc_lib_dir(is_aarch64);
+    cached_ldirs.clear();
+    if (!cached_gcc.empty() && dir_exists(cached_gcc)) cached_ldirs.push_back(cached_gcc);
+    std::vector<std::string> cands_dir;
+    if (is_aarch64) {
+      cands_dir = {"/usr/aarch64-linux-gnu/lib", "/usr/lib/aarch64-linux-gnu", "/usr/lib", "/lib"};
+    } else {
+      cands_dir = {"/usr/lib64", "/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib", "/lib"};
+    }
+    for (const auto &d : cands_dir) {
+      if (dir_exists(d)) cached_ldirs.push_back(d);
+    }
+    auto find_crt = [&](const char *name) -> std::string {
+      std::vector<std::string> cands;
+      for (const auto &d : cached_ldirs) cands.push_back(d + "/" + name);
+      return find_first_file(cands);
+    };
+    cached_crt1 = find_crt("crt1.o");
+    cached_crti = find_crt("crti.o");
+    cached_crtbegin = find_crt("crtbegin.o");
+    cached_crtend = find_crt("crtend.o");
+    cached_crtn = find_crt("crtn.o");
+  }
+  const std::string &gcc_dir = cached_gcc;
+  const std::string &crt1 = cached_crt1;
+  const std::string &crti = cached_crti;
+  const std::string &crtbegin = cached_crtbegin;
+  const std::string &crtend = cached_crtend;
+  const std::string &crtn = cached_crtn;
 
   std::vector<std::string> owned;
   auto add = [&](const std::string &s) { owned.push_back(s); };
@@ -95,37 +129,12 @@ bool link_elf(const std::string &obj_path, const std::string &out_path,
   add("-o");
   add(out_path);
 
-  std::vector<std::string> lib_dirs;
-  if (!gcc_dir.empty()) lib_dirs.push_back(gcc_dir);
-  if (is_aarch64) {
-    lib_dirs.push_back("/usr/aarch64-linux-gnu/lib");
-    lib_dirs.push_back("/usr/lib/aarch64-linux-gnu");
-  } else {
-    lib_dirs.push_back("/usr/lib64");
-    lib_dirs.push_back("/lib64");
-    lib_dirs.push_back("/usr/lib/x86_64-linux-gnu");
-  }
-  lib_dirs.push_back("/usr/lib");
-  lib_dirs.push_back("/lib");
-
-  auto find_crt = [&](const char *name) -> std::string {
-    std::vector<std::string> cands;
-    for (const auto &d : lib_dirs) cands.push_back(d + "/" + name);
-    return find_first_file(cands);
-  };
-
-  std::string crt1 = find_crt("crt1.o");
-  std::string crti = find_crt("crti.o");
-  std::string crtbegin = find_crt("crtbegin.o");
-  std::string crtend = find_crt("crtend.o");
-  std::string crtn = find_crt("crtn.o");
-
   if (!crt1.empty()) add(crt1);
   if (!crti.empty()) add(crti);
   if (!crtbegin.empty()) add(crtbegin);
 
-  for (const auto &d : lib_dirs) {
-    if (dir_exists(d)) add("-L" + d);
+  for (const auto &d : cached_ldirs) {
+    add("-L" + d);
   }
 
   add(obj_path);
