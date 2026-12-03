@@ -2,13 +2,42 @@
 
 Репозиторий объединяет два варианта:
 - **Vira (ветка `CE`, расширение `.va`)** — чистый язык **Vira** с быстрой установкой (`install.sh`), примером `hello.va` и расширением VS Code.
-- **LANG (ветка `LANG`, расширение `.lang`)** — расширенная версия и полный исходный код self-hosted компилятора (`langc.lang`), `llvm_bridge.cpp`, рантаймы и 54 теста.
+- **LANG (ветка `LANG`, расширение `.lang`)** — расширенная версия и полный исходный код self-hosted компилятора (`langc.lang` + `compiler/`), `llvm_bridge.cpp`, рантаймы и 67 тестов.
 
 100% self-hosted компилятор языка LANG CONC / CT (C Tetra). Написан на самом языке (`langc.lang`), генерирует LLVM IR в памяти и собирает нативные бинарники через встроенные **LLVM 19 + LLD** без внешнего `clang` и Python.
 
 ```
 .lang / ct.proj  →  [Preprocessor]  →  [Lexer]  →  [Parser]  →  [CodeGen → LLVM IR]  →  LLVM 19 + LLD  →  нативный ELF
 ```
+
+## Структура репозитория
+
+```
+LANG/
+├── langc.lang            точка входа (подключает compiler/*.lang)
+├── compiler/             исходники компилятора (10 частей)
+├── runtime/              LLVM-рантаймы (*_runtime.ll)
+├── tests/                hello.lang + t1..t66.lang + *.expected
+├── docs/                 README, УЧЕБНИК, TZ, описание языка
+├── editor/               расширение VS Code (lang-conc)
+├── build/                мусор/артефакты (в git не попадает)
+└── llvm_bridge.cpp       C++-мост к LLVM 19 + LLD
+```
+
+Точка входа `langc.lang` подключает части из `compiler/` (текстовый `import`, порядок важен):
+
+| Файл | Строк | Содержимое |
+|---|---|---|
+| `compiler/00_state.lang` | 519 | глобальное состояние, `emit`/`fresh_tmp`, утилиты |
+| `compiler/01_lexer.lang` | 452 | препроцессор (`#include`/`import`/`#define`), лексер |
+| `compiler/02_types.lang` | 518 | система типов, mangling, таблицы struct/class/iface |
+| `compiler/03_expr.lang` | 1971 | `gen_primary`, `gen_builtin`, приведения |
+| `compiler/04_ops.lang` | 1291 | `gen_postfix`, унарные/бинарные операции, `gen_expr` |
+| `compiler/05_stmt.lang` | 1378 | блоки, `gen_decl`, `if`, циклы, `switch` |
+| `compiler/06_generics.lang` | 335 | мономорфизация, `where`-ограничения |
+| `compiler/07_parser.lang` | 1340 | двухпроходный `compile_prog` |
+| `compiler/08_driver.lang` | 991 | `compile_file`, проекты, тесты, LSP, `main` |
+| `compiler/09_strlib.lang` | 149 | строковый рантайм (`str_len`, `str_split`, …) |
 
 ## CLI (в стиле `dotnet`)
 
